@@ -307,12 +307,15 @@ export default function useChess3D() {
           ? model.clone(true)
           : makePieceMesh(piece.type, piece.side);
 
-        const mat = makeMat(piece.side);
-        group.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) {
-            (child as THREE.Mesh).material = mat;
-          }
-        });
+        group.userData.baseRotation = group.rotation.clone();
+
+        if (model) {
+          group.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              (child as THREE.Mesh).material = makeMat(piece.side);
+            }
+          });
+        }
 
         if (physics && w && typeof w.addBody === 'function') {
           const dh = 1.8 + Math.random() * 1.4;
@@ -327,8 +330,8 @@ export default function useChess3D() {
           sceneRef.current.add(group);
           piecesRef.current.push({ group, body: bd, pos: { x, y } });
         } else {
-          group.position.set(wx, .10, wz);
-          group.rotation.set(0, 0, 0);
+          group.position.set(wx, 0.08, wz);
+          group.rotation.copy(group.userData.baseRotation || new THREE.Euler());
           sceneRef.current.add(group);
           piecesRef.current.push({ group, body: null, pos: { x, y } });
         }
@@ -350,8 +353,8 @@ export default function useChess3D() {
     if (src) {
       try { if (src.body && worldRef.current) { worldRef.current.removeBody(src.body); src.body = null; } } catch (_) {}
       src.pos = { x: to.x, y: to.y };
-      src.group.position.set(to.x - 3.5, .10, 3.5 - to.y);
-      src.group.rotation.set(0, 0, 0);
+      src.group.position.set(to.x - 3.5, 0.08, 3.5 - to.y);
+      src.group.rotation.copy(src.group.userData.baseRotation || new THREE.Euler());
     }
   }, []);
 
@@ -605,8 +608,8 @@ export default function useChess3D() {
         for (const e of piecesRef.current) {
           if (!e.body) continue;
           if (e.body.position.y <= .12 && Math.abs(e.body.velocity.y) < 1.0) {
-            e.group.position.set(e.pos.x - 3.5, .10, 3.5 - e.pos.y);
-            e.group.rotation.set(0, 0, 0);
+            e.group.position.set(e.pos.x - 3.5, 0.08, 3.5 - e.pos.y);
+            e.group.rotation.copy(e.group.userData.baseRotation || new THREE.Euler());
             world.removeBody(e.body); e.body = null;
           } else {
             const p = e.body.position, q = e.body.quaternion;

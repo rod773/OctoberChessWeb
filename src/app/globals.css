@@ -4,23 +4,23 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 20 14.3% 4.1%;
-    --card: 0 0% 100%;
-    --card-foreground: 20 14.3% 4.1%;
-    --primary: 35 92% 53%;
-    --primary-foreground: 60 9.1% 97.8%;
-    --secondary: 60 4.8% 95.9%;
-    --secondary-foreground: 24 9.8% 10%;
-    --muted: 60 4.8% 95.9%;
-    --muted-foreground: 25 5.3% 44.7%;
-    --accent: 60 4.8% 95.9%;
-    --accent-foreground: 24 9.8% 10%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 60 9.1% 97.8%;
-    --border: 20 5.9% 90%;
-    --input: 20 5.9% 90%;
-    --ring: 35 92% 53%;
+    --background: 240 6% 3%;
+    --foreground: 40 30% 85%;
+    --card: 240 5% 5%;
+    --card-foreground: 40 30% 85%;
+    --primary: 38 55% 55%;
+    --primary-foreground: 240 6% 3%;
+    --secondary: 240 4% 12%;
+    --secondary-foreground: 40 20% 70%;
+    --muted: 240 4% 12%;
+    --muted-foreground: 240 5% 45%;
+    --accent: 0 30% 20%;
+    --accent-foreground: 40 30% 85%;
+    --destructive: 0 60% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 38 20% 15%;
+    --input: 240 4% 12%;
+    --ring: 38 55% 55%;
     --radius: 0.5rem;
   }
 }
@@ -31,5 +31,23 @@
   }
   body {
     @apply bg-background text-foreground;
+    font-feature-settings: "rlig" 1, "calt" 1;
   }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: hsl(240, 5%, 8%);
+}
+
+::-webkit-scrollbar-thumb {
+  background: hsl(38, 30%, 25%);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(38, 30%, 35%);
 }

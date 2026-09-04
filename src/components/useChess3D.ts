@@ -13,87 +13,186 @@ import {
 import { getBestMoveAsync } from '@/lib/aiWorkerClient';
 
 // ---------------------------------------------------------------------------
-// Lathe profiles
+// Lathe profiles — classic Staunton-style silhouettes
+// Each profile is the right-hand cross-section revolved 360° around Y.
+// Units are normalised to roughly 1.0 tall so PIECE_SCALE controls size.
 // ---------------------------------------------------------------------------
 const v2 = (x: number, y: number) => new THREE.Vector2(x, y);
 
+// Wide base → waist → round head
 const PROFILES: Record<string, THREE.Vector2[]> = {
   pawn: [
-    v2(0,.00),v2(.18,.00),v2(.20,.04),v2(.16,.06),v2(.10,.10),
-    v2(.08,.22),v2(.10,.26),v2(.08,.30),v2(.06,.34),v2(.09,.50),
-    v2(.09,.52),v2(.10,.58),v2(.10,.65),v2(.00,.65),
+    v2(.000,.000), v2(.220,.000), v2(.240,.025), v2(.220,.050),
+    v2(.180,.070), v2(.130,.120), v2(.090,.180), v2(.075,.260),
+    v2(.085,.300), v2(.075,.340), v2(.110,.420), v2(.140,.480),
+    v2(.140,.560), v2(.110,.580), v2(.075,.560), v2(.075,.420),
+    // round head approximated with a thick collar + ball on top
+    v2(.095,.620), v2(.110,.680), v2(.100,.740), v2(.000,.740),
   ],
   rook: [
-    v2(0,.00),v2(.20,.00),v2(.22,.04),v2(.18,.06),v2(.13,.12),
-    v2(.11,.22),v2(.13,.26),v2(.14,.55),v2(.18,.58),v2(.18,.75),
-    v2(.16,.77),v2(.16,.80),v2(.00,.80),
+    v2(.000,.000), v2(.240,.000), v2(.260,.025), v2(.240,.055),
+    v2(.190,.080), v2(.140,.140), v2(.110,.200), v2(.100,.290),
+    v2(.115,.330), v2(.105,.370), v2(.120,.600), v2(.170,.630),
+    v2(.175,.780), v2(.160,.800), v2(.160,.860), v2(.175,.860),
+    v2(.175,.920), v2(.000,.920),
   ],
   knight: [
-    v2(0,.00),v2(.21,.00),v2(.23,.04),v2(.19,.07),v2(.13,.14),
-    v2(.10,.26),v2(.11,.32),v2(.10,.50),v2(.08,.54),v2(.08,.70),v2(.00,.70),
+    // Base + neck only — head is built from separate meshes
+    v2(.000,.000), v2(.235,.000), v2(.255,.025), v2(.235,.055),
+    v2(.185,.080), v2(.140,.140), v2(.110,.200), v2(.100,.300),
+    v2(.115,.340), v2(.105,.380), v2(.095,.500), v2(.080,.580),
+    v2(.070,.650), v2(.000,.650),
   ],
   bishop: [
-    v2(0,.00),v2(.20,.00),v2(.22,.04),v2(.18,.06),v2(.12,.13),
-    v2(.09,.24),v2(.11,.28),v2(.09,.32),v2(.06,.50),v2(.05,.70),
-    v2(.04,.80),v2(.05,.86),v2(.04,.90),v2(.00,.90),
+    v2(.000,.000), v2(.230,.000), v2(.250,.025), v2(.230,.055),
+    v2(.180,.080), v2(.130,.140), v2(.095,.200), v2(.080,.290),
+    v2(.095,.330), v2(.080,.370), v2(.060,.520), v2(.050,.680),
+    v2(.055,.760), v2(.065,.820), v2(.060,.870), v2(.045,.910),
+    v2(.040,.950), v2(.000,.950),
   ],
   queen: [
-    v2(0,.00),v2(.22,.00),v2(.24,.04),v2(.20,.07),v2(.13,.14),
-    v2(.10,.26),v2(.12,.30),v2(.10,.34),v2(.07,.56),v2(.08,.72),
-    v2(.12,.78),v2(.13,.84),v2(.10,.90),v2(.07,.96),v2(.05,1.0),v2(.00,1.0),
+    v2(.000,.000), v2(.255,.000), v2(.275,.025), v2(.255,.055),
+    v2(.200,.080), v2(.150,.145), v2(.110,.210), v2(.095,.300),
+    v2(.110,.345), v2(.095,.385), v2(.070,.560), v2(.080,.700),
+    v2(.110,.760), v2(.120,.820), v2(.105,.875), v2(.080,.910),
+    v2(.065,.950), v2(.060,.990), v2(.000,.990),
   ],
   king: [
-    v2(0,.00),v2(.23,.00),v2(.25,.04),v2(.21,.07),v2(.14,.15),
-    v2(.11,.28),v2(.13,.32),v2(.11,.36),v2(.08,.58),v2(.09,.74),
-    v2(.13,.80),v2(.13,.88),v2(.09,.92),v2(.00,.92),
+    v2(.000,.000), v2(.265,.000), v2(.285,.025), v2(.265,.055),
+    v2(.210,.080), v2(.155,.150), v2(.115,.215), v2(.100,.310),
+    v2(.115,.355), v2(.100,.395), v2(.075,.570), v2(.085,.710),
+    v2(.120,.775), v2(.130,.840), v2(.115,.895), v2(.085,.930),
+    v2(.070,.960), v2(.000,.960),
   ],
 };
 
+// ---------------------------------------------------------------------------
+// Materials — metallic gold (white side) and dark steel (black side)
+// ---------------------------------------------------------------------------
+function makeMat(side: 'white' | 'black'): THREE.MeshStandardMaterial {
+  if (side === 'white') {
+    return new THREE.MeshStandardMaterial({
+      color:     0xd4af37,   // gold
+      metalness: 0.85,
+      roughness: 0.20,
+      envMapIntensity: 1.4,
+    });
+  }
+  return new THREE.MeshStandardMaterial({
+    color:     0x1c1c1c,   // dark steel
+    metalness: 0.80,
+    roughness: 0.28,
+    envMapIntensity: 1.2,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Piece factory
+// ---------------------------------------------------------------------------
 function makePieceMesh(type: string, side: 'white' | 'black'): THREE.Group {
-  const mat = new THREE.MeshStandardMaterial(
-    side === 'white'
-      ? { color: 0xc8a46e, roughness: 0.35, metalness: 0 }
-      : { color: 0x2c1a0e, roughness: 0.40, metalness: 0 },
-  );
-  const g = new THREE.Group();
-  const profile = PROFILES[type] ?? PROFILES.pawn;
-  const body = new THREE.Mesh(new THREE.LatheGeometry(profile, 40), mat);
+  const mat  = makeMat(side);
+  const g    = new THREE.Group();
+  const prof = PROFILES[type] ?? PROFILES.pawn;
+
+  const body = new THREE.Mesh(new THREE.LatheGeometry(prof, 56), mat);
   body.geometry.computeVertexNormals();
+  body.castShadow    = true;
+  body.receiveShadow = true;
   g.add(body);
 
-  if (type === 'rook') {
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      const t = new THREE.Mesh(new THREE.BoxGeometry(.06,.08,.06), mat);
-      t.position.set(Math.cos(a)*.12, .84, Math.sin(a)*.12);
-      g.add(t);
-    }
-  }
-  if (type === 'knight') {
-    const h = new THREE.Mesh(new THREE.BoxGeometry(.14,.26,.20), mat);
-    h.position.set(0,.82,.06); h.rotation.x = -.35; g.add(h);
-    const s = new THREE.Mesh(new THREE.BoxGeometry(.10,.10,.14), mat);
-    s.position.set(0,.76,.18); g.add(s);
-  }
-  if (type === 'bishop') {
-    const b = new THREE.Mesh(new THREE.SphereGeometry(.05,14,10), mat);
-    b.position.y = .94; g.add(b);
-  }
-  if (type === 'queen') {
-    for (let i = 0; i < 8; i++) {
-      const a = (i/8)*Math.PI*2;
-      const p = new THREE.Mesh(new THREE.SphereGeometry(.03,8,6), mat);
-      p.position.set(Math.cos(a)*.10, 1.04, Math.sin(a)*.10); g.add(p);
-    }
-  }
-  if (type === 'king') {
-    const cv = new THREE.Mesh(new THREE.BoxGeometry(.04,.22,.04), mat);
-    cv.position.y = 1.02; g.add(cv);
-    const ch = new THREE.Mesh(new THREE.BoxGeometry(.16,.04,.04), mat);
-    ch.position.y = 1.06; g.add(ch);
+  // ---- per-type detail meshes ----
+  if (type === 'pawn') {
+    // Ball head
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(.115, 20, 16), mat);
+    ball.position.y = .680;
+    ball.castShadow = true;
+    g.add(ball);
   }
 
-  g.scale.setScalar(0.72);
+  if (type === 'rook') {
+    // Four battlement teeth
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const t = new THREE.Mesh(new THREE.BoxGeometry(.075, .080, .075), mat);
+      t.position.set(Math.cos(a) * .125, .950, Math.sin(a) * .125);
+      t.castShadow = true;
+      g.add(t);
+    }
+    // Top ring
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(.155, .018, 10, 32), mat);
+    ring.position.y = .865;
+    ring.castShadow = true;
+    g.add(ring);
+  }
+
+  if (type === 'knight') {
+    // Horse head — built from overlapping boxes to suggest a horse profile
+    // Neck block
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(.130, .260, .160), mat);
+    neck.position.set(0, .800, .030);
+    neck.rotation.x = -.18;
+    neck.castShadow = true;
+    g.add(neck);
+    // Head block (slightly forward and larger)
+    const head = new THREE.Mesh(new THREE.BoxGeometry(.115, .200, .220), mat);
+    head.position.set(0, .890, .090);
+    head.rotation.x = -.32;
+    head.castShadow = true;
+    g.add(head);
+    // Snout
+    const snout = new THREE.Mesh(new THREE.BoxGeometry(.090, .090, .160), mat);
+    snout.position.set(0, .800, .195);
+    snout.castShadow = true;
+    g.add(snout);
+    // Ear bumps
+    for (const ex of [-.045, .045]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(.030, 8, 6), mat);
+      ear.position.set(ex, .980, .040);
+      g.add(ear);
+    }
+  }
+
+  if (type === 'bishop') {
+    // Finial ball
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(.058, 16, 12), mat);
+    ball.position.y = .990;
+    ball.castShadow = true;
+    g.add(ball);
+    // Collar ring
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(.068, .014, 8, 24), mat);
+    ring.position.y = .920;
+    g.add(ring);
+  }
+
+  if (type === 'queen') {
+    // Crown points — 8 small spheres on rim
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const p = new THREE.Mesh(new THREE.SphereGeometry(.030, 10, 8), mat);
+      p.position.set(Math.cos(a) * .088, 1.030, Math.sin(a) * .088);
+      p.castShadow = true;
+      g.add(p);
+    }
+    // Top orb
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(.048, 14, 10), mat);
+    orb.position.y = 1.040;
+    g.add(orb);
+  }
+
+  if (type === 'king') {
+    // Cross — vertical
+    const cv = new THREE.Mesh(new THREE.BoxGeometry(.038, .240, .038), mat);
+    cv.position.y = 1.020;
+    cv.castShadow = true;
+    g.add(cv);
+    // Cross — horizontal
+    const ch = new THREE.Mesh(new THREE.BoxGeometry(.170, .038, .038), mat);
+    ch.position.y = 1.080;
+    ch.castShadow = true;
+    g.add(ch);
+  }
+
+  g.scale.setScalar(0.76);
   return g;
 }
 
@@ -158,7 +257,7 @@ export default function useChess3D() {
     });
     for (const p of positions) {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(.20,.20,.03,24), mat);
-      m.position.set(p.x - 3.5, .13, p.y - 3.5);
+      m.position.set(p.x - 3.5, .13, 3.5 - p.y);
       m.renderOrder = 1;
       sc.add(m);
       hlRef.current.push(m);
@@ -172,10 +271,10 @@ export default function useChess3D() {
       const isSel = sel && sel.x === p.x && sel.y === p.y;
       const isHL  = highs.some(h => h.x === p.x && h.y === p.y);
       const mat   = mesh.material as THREE.MeshStandardMaterial;
-      if (isSel)      { mat.color.setHex(0xc9a84c); mat.emissive.setHex(0x443010); }
-      else if (isHL)  { mat.color.setHex(0x336622); mat.emissive.setHex(0x112208); }
-      else if (dark)  { mat.color.setHex(0x3b2a1a); mat.emissive.setHex(0x000000); }
-      else            { mat.color.setHex(0xe8d5b0); mat.emissive.setHex(0x000000); }
+      if (isSel)      { mat.color.setHex(0xffd700); mat.emissive.setHex(0x554400); }
+      else if (isHL)  { mat.color.setHex(0x22cc44); mat.emissive.setHex(0x0a2210); }
+      else if (dark)  { mat.color.setHex(0x2c1008); mat.emissive.setHex(0x000000); }
+      else            { mat.color.setHex(0xd4a96a); mat.emissive.setHex(0x000000); }
     }
   }, []);
 
@@ -201,7 +300,7 @@ export default function useChess3D() {
         const piece = gs.board[x][y];
         if (!piece) continue;
         const group = makePieceMesh(piece.type, piece.side);
-        const wx = x - 3.5, wz = y - 3.5;
+        const wx = x - 3.5, wz = 3.5 - y;
         if (physics && w && typeof w.addBody === 'function') {
           const dh = 1.8 + Math.random() * 1.4;
           const bd = new CANNON.Body({
@@ -238,7 +337,7 @@ export default function useChess3D() {
     if (src) {
       try { if (src.body && worldRef.current) { worldRef.current.removeBody(src.body); src.body = null; } } catch (_) {}
       src.pos = { x: to.x, y: to.y };
-      src.group.position.set(to.x - 3.5, .10, to.y - 3.5);
+      src.group.position.set(to.x - 3.5, .10, 3.5 - to.y);
       src.group.rotation.set(0, 0, 0);
     }
   }, []);
@@ -342,7 +441,7 @@ export default function useChess3D() {
       renderer.shadowMap.enabled   = true;
       renderer.shadowMap.type      = THREE.PCFSoftShadowMap;
       renderer.toneMapping         = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.1;
+      renderer.toneMappingExposure = 1.4;
       renderer.outputColorSpace    = THREE.SRGBColorSpace;
       rendererRef.current = renderer;
 
@@ -393,13 +492,13 @@ export default function useChess3D() {
       // board geometry
       const baseMesh = new THREE.Mesh(
         new THREE.BoxGeometry(9.2, .35, 9.2),
-        new THREE.MeshStandardMaterial({ color: 0x1a1008, roughness: .6, metalness: .1 }),
+        new THREE.MeshStandardMaterial({ color: 0x3d1c02, roughness: .5, metalness: .05 }),
       );
       baseMesh.position.y = -.225; baseMesh.receiveShadow = true; scene.add(baseMesh);
 
       const borderMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(9.4, .06, 9.4),
-        new THREE.MeshStandardMaterial({ color: 0xc9a84c, roughness: .3, metalness: .4 }),
+        new THREE.BoxGeometry(9.6, .06, 9.6),
+        new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: .35, metalness: .1 }),
       );
       borderMesh.position.y = -.02; scene.add(borderMesh);
 
@@ -410,11 +509,12 @@ export default function useChess3D() {
           const sq = new THREE.Mesh(
             new THREE.BoxGeometry(1.0, .08, 1.0),
             new THREE.MeshStandardMaterial({
-              color: dark ? 0x3b2a1a : 0xe8d5b0,
-              roughness: dark ? .70 : .45, metalness: 0,
+              color:     dark ? 0x2c1008 : 0xd4a96a,
+              roughness: dark ? .30      : .35,
+              metalness: dark ? .10      : .05,
             }),
           );
-          sq.position.set(sx - 3.5, .04, sy - 3.5);
+          sq.position.set(sx - 3.5, .04, 3.5 - sy);
           sq.receiveShadow = true;
           scene.add(sq);
           squaresRef.current.push({ mesh: sq, pos: { x: sx, y: sy } });
@@ -487,7 +587,7 @@ export default function useChess3D() {
         for (const e of piecesRef.current) {
           if (!e.body) continue;
           if (e.body.position.y <= .12 && Math.abs(e.body.velocity.y) < 1.0) {
-            e.group.position.set(e.pos.x - 3.5, .10, e.pos.y - 3.5);
+            e.group.position.set(e.pos.x - 3.5, .10, 3.5 - e.pos.y);
             e.group.rotation.set(0, 0, 0);
             world.removeBody(e.body); e.body = null;
           } else {

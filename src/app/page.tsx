@@ -8,14 +8,14 @@ export default function Home() {
           October Chess 3D
         </h1>
         <p className="text-amber-600">
-          Ajedrez con IA en 3D - Minimax con poda alfa-beta
+          Chess with AI - Minimax with alpha-beta pruning
         </p>
       </header>
       
       <ChessScene />
       
       <footer className="text-center py-4 text-amber-600 text-sm">
-        <p>Inspirado en OctoberChess - Three.js + React</p>
+        <p>Inspired by OctoberChess</p>
       </footer>
     </div>
   );

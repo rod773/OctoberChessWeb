@@ -1,10 +1,10 @@
 import { GameState, Move, Side, PieceType } from './chess';
 import { 
   getAllValidMoves, 
-  applyMove, 
+  applyMoveToState, 
+  applyMove,
   isInCheck, 
   opposite,
-  cloneState
 } from './engine';
 
 const PIECE_VALUES: Record<PieceType, number> = {
@@ -16,7 +16,6 @@ const PIECE_VALUES: Record<PieceType, number> = {
   king: 20000,
 };
 
-// Piece-square tables for positional evaluation
 const PAWN_TABLE = [
   [0,  0,  0,  0,  0,  0,  0,  0],
   [50, 50, 50, 50, 50, 50, 50, 50],
@@ -110,42 +109,33 @@ function getPieceSquareValue(type: PieceType, x: number, y: number, side: Side):
   return table[row][x];
 }
 
-function evaluate(state: GameState, aiSide: Side): number {
+function countMaterial(state: GameState, side: Side): number {
   let score = 0;
-  
   for (let y = 0; y < 8; y++) {
     for (let x = 0; x < 8; x++) {
       const piece = state.board[x][y];
-      if (piece) {
-        const materialValue = PIECE_VALUES[piece.type];
-        const positionValue = getPieceSquareValue(piece.type, x, y, piece.side);
-        const value = materialValue + positionValue;
-        
-        if (piece.side === aiSide) {
-          score += value;
-        } else {
-          score -= value;
-        }
+      if (piece && piece.side === side) {
+        score += PIECE_VALUES[piece.type] + getPieceSquareValue(piece.type, x, y, piece.side);
       }
     }
   }
-  
   return score;
+}
+
+function evaluate(state: GameState, aiSide: Side): number {
+  return countMaterial(state, aiSide) - countMaterial(state, opposite(aiSide));
 }
 
 function orderMoves(moves: Move[]): Move[] {
   return moves.sort((a, b) => {
     let scoreA = 0;
     let scoreB = 0;
-    
-    // Prioritize captures
     if (a.captured) scoreA += PIECE_VALUES[a.captured.type];
     if (b.captured) scoreB += PIECE_VALUES[b.captured.type];
-    
-    // Prioritize promotions
     if (a.promotion) scoreA += PIECE_VALUES[a.promotion];
     if (b.promotion) scoreB += PIECE_VALUES[b.promotion];
-    
+    if (a.castling) scoreA += 50;
+    if (b.castling) scoreB += 50;
     return scoreB - scoreA;
   });
 }
@@ -169,18 +159,13 @@ function minimax(
     if (isInCheck(state.board, currentSide)) {
       return maximizing ? -100000 + (10 - depth) : 100000 - (10 - depth);
     }
-    return 0; // Stalemate
+    return 0;
   }
   
   if (maximizing) {
     let maxEval = -Infinity;
     for (const move of moves) {
-      const newBoard = applyMove(state.board, move);
-      const newState: GameState = {
-        ...state,
-        board: newBoard,
-        turn: opposite(currentSide),
-      };
+      const newState = applyMoveToState(state, move);
       const eval_ = minimax(newState, depth - 1, alpha, beta, aiSide, false);
       maxEval = Math.max(maxEval, eval_);
       alpha = Math.max(alpha, eval_);
@@ -190,12 +175,7 @@ function minimax(
   } else {
     let minEval = Infinity;
     for (const move of moves) {
-      const newBoard = applyMove(state.board, move);
-      const newState: GameState = {
-        ...state,
-        board: newBoard,
-        turn: opposite(currentSide),
-      };
+      const newState = applyMoveToState(state, move);
       const eval_ = minimax(newState, depth - 1, alpha, beta, aiSide, true);
       minEval = Math.min(minEval, eval_);
       beta = Math.min(beta, eval_);
@@ -214,13 +194,7 @@ export function getBestMove(state: GameState, aiSide: Side, depth: number = 3): 
   let bestScore = -Infinity;
   
   for (const move of moves) {
-    const newBoard = applyMove(state.board, move);
-    const newState: GameState = {
-      ...state,
-      board: newBoard,
-      turn: opposite(aiSide),
-    };
-    
+    const newState = applyMoveToState(state, move);
     const score = minimax(newState, depth - 1, -Infinity, Infinity, aiSide, false);
     
     if (score > bestScore) {

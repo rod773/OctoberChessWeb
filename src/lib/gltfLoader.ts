@@ -35,6 +35,17 @@ export function loadPieceModel(type: string, side: 'white' | 'black'): Promise<T
                 mesh.receiveShadow = true;
               }
             });
+
+            const box = new THREE.Box3().setFromObject(scene);
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z);
+            const targetSize = 0.8;
+            const scale = maxDim > 0 ? targetSize / maxDim : 1;
+
+            scene.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+            scene.scale.setScalar(scale);
+
             modelCache.set(key, scene);
             resolve(scene);
           },

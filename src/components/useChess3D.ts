@@ -307,14 +307,12 @@ export default function useChess3D() {
           ? model.clone(true)
           : makePieceMesh(piece.type, piece.side);
 
-        if (!model) {
-          const mat = makeMat(piece.side);
-          group.traverse((child) => {
-            if ((child as THREE.Mesh).isMesh) {
-              (child as THREE.Mesh).material = mat;
-            }
-          });
-        }
+        const mat = makeMat(piece.side);
+        group.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh) {
+            (child as THREE.Mesh).material = mat;
+          }
+        });
 
         if (physics && w && typeof w.addBody === 'function') {
           const dh = 1.8 + Math.random() * 1.4;

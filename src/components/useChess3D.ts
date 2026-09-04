@@ -183,7 +183,11 @@ export default function useChess3D() {
   const clearPieces = useCallback(() => {
     for (const { group, body } of piecesRef.current) {
       sceneRef.current?.remove(group);
-      if (body && worldRef.current) worldRef.current.removeBody(body);
+      try {
+        if (body && worldRef.current && worldRef.current.bodies) {
+          worldRef.current.removeBody(body);
+        }
+      } catch (_) { /* body already removed or world disposed */ }
     }
     piecesRef.current = [];
   }, []);
@@ -198,7 +202,7 @@ export default function useChess3D() {
         if (!piece) continue;
         const group = makePieceMesh(piece.type, piece.side);
         const wx = x - 3.5, wz = y - 3.5;
-        if (physics && w) {
+        if (physics && w && typeof w.addBody === 'function') {
           const dh = 1.8 + Math.random() * 1.4;
           const bd = new CANNON.Body({
             mass: 1,
@@ -226,13 +230,13 @@ export default function useChess3D() {
     const cap = piecesRef.current.find(p => p.pos.x === to.x && p.pos.y === to.y);
     if (cap) {
       sceneRef.current?.remove(cap.group);
-      if (cap.body && worldRef.current) worldRef.current.removeBody(cap.body);
+      try { if (cap.body && worldRef.current) worldRef.current.removeBody(cap.body); } catch (_) {}
       piecesRef.current = piecesRef.current.filter(p => p !== cap);
     }
     // move source piece
     const src = piecesRef.current.find(p => p.pos.x === from.x && p.pos.y === from.y);
     if (src) {
-      if (src.body && worldRef.current) { worldRef.current.removeBody(src.body); src.body = null; }
+      try { if (src.body && worldRef.current) { worldRef.current.removeBody(src.body); src.body = null; } } catch (_) {}
       src.pos = { x: to.x, y: to.y };
       src.group.position.set(to.x - 3.5, .10, to.y - 3.5);
       src.group.rotation.set(0, 0, 0);
@@ -378,7 +382,7 @@ export default function useChess3D() {
 
       // physics
       const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18, 0) });
-      world.broadphase = new CANNON.SAPBroadphase(world);
+      world.broadphase = new CANNON.NaiveBroadphase();
       (world.solver as any).iterations = 10;
       worldRef.current = world;
       const gnd = new CANNON.Body({ type: CANNON.Body.STATIC, shape: new CANNON.Plane() });
@@ -505,7 +509,7 @@ export default function useChess3D() {
         canvas.removeEventListener('pointerup',   onPU);
         ro.disconnect();
         controls.dispose(); renderer.dispose();
-        rendererRef.current = null; sceneRef.current = null;
+        rendererRef.current = null; sceneRef.current = null; worldRef.current = null;
       };
     };
 

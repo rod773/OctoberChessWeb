@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { GameState, Position, Move } from '@/lib/chess';
 import { createInitialState, getPiece, getValidMoves, applyMoveToState, isInCheck, isCheckmate, isStalemate, toAlgebraic } from '@/lib/engine';
-import { getBestMove } from '@/lib/ai';
+import { getBestMoveAsync } from '@/lib/aiWorkerClient';
 
 function makePiece(B: any, scene: any, type: string, side: 'white' | 'black', x: number, y: number, shadowGen: any) {
   const pos = new B.Vector3(x - 3.5, 0.05, y - 3.5);
@@ -204,32 +204,30 @@ export default function useChess3D() {
     setGameStatus(status);
   }, []);
 
-  const doAiMove = useCallback((currentState: GameState, currentHistory: string[]) => {
+  const doAiMove = useCallback(async (currentState: GameState, currentHistory: string[]) => {
     isThinkingRef.current = true;
     syncUI(currentState, currentHistory, true, 'AI thinking...');
 
-    setTimeout(() => {
-      const aiMove = getBestMove(currentState, 'black', 3);
-      if (aiMove) {
-        const aiState = applyMoveToState(currentState, aiMove);
-        const aiMoveStr = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
-        const aiHistory = [...currentHistory, aiMoveStr];
+    const aiMove = await getBestMoveAsync(currentState, 'black', 3);
+    if (aiMove) {
+      const aiState = applyMoveToState(currentState, aiMove);
+      const aiMoveStr = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
+      const aiHistory = [...currentHistory, aiMoveStr];
 
-        gameStateRef.current = aiState;
-        moveHistoryRef.current = aiHistory;
-        isThinkingRef.current = false;
+      gameStateRef.current = aiState;
+      moveHistoryRef.current = aiHistory;
+      isThinkingRef.current = false;
 
-        let status = 'Your turn';
-        if (isCheckmate(aiState, 'white')) status = 'Checkmate - AI wins!';
-        else if (isStalemate(aiState, 'white')) status = 'Draw by stalemate';
-        else if (isInCheck(aiState.board, 'white')) status = 'Check! Your turn';
+      let status = 'Your turn';
+      if (isCheckmate(aiState, 'white')) status = 'Checkmate - AI wins!';
+      else if (isStalemate(aiState, 'white')) status = 'Draw by stalemate';
+      else if (isInCheck(aiState.board, 'white')) status = 'Check! Your turn';
 
-        syncUI(aiState, aiHistory, false, status);
-      } else {
-        isThinkingRef.current = false;
-        syncUI(currentState, currentHistory, false, 'Draw - no moves');
-      }
-    }, 50);
+      syncUI(aiState, aiHistory, false, status);
+    } else {
+      isThinkingRef.current = false;
+      syncUI(currentState, currentHistory, false, 'Draw - no moves');
+    }
   }, [syncUI]);
 
   const executeMove = useCallback((move: Move) => {

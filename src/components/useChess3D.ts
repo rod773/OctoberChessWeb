@@ -7,853 +7,541 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import * as CANNON from 'cannon-es';
 import { GameState, Position, Move } from '@/lib/chess';
 import {
-  createInitialState,
-  getPiece,
-  getValidMoves,
-  applyMoveToState,
-  isInCheck,
-  isCheckmate,
-  isStalemate,
-  toAlgebraic,
+  createInitialState, getPiece, getValidMoves,
+  applyMoveToState, isInCheck, isCheckmate, isStalemate, toAlgebraic,
 } from '@/lib/engine';
 import { getBestMoveAsync } from '@/lib/aiWorkerClient';
 
 // ---------------------------------------------------------------------------
-// Lathe profile helpers — each returns [x, y] points for LatheGeometry
-// The profile is the right-hand silhouette of a turned piece; Three.js
-// revolves it 360° around the Y axis.
+// Lathe profiles
 // ---------------------------------------------------------------------------
+const v2 = (x: number, y: number) => new THREE.Vector2(x, y);
 
-function pawnProfile(): THREE.Vector2[] {
-  return [
-    new THREE.Vector2(0.00, 0.00),
-    new THREE.Vector2(0.18, 0.00),
-    new THREE.Vector2(0.20, 0.04),
-    new THREE.Vector2(0.16, 0.06),
-    new THREE.Vector2(0.10, 0.10),
-    new THREE.Vector2(0.08, 0.22),
-    new THREE.Vector2(0.10, 0.26),
-    new THREE.Vector2(0.08, 0.30),
-    new THREE.Vector2(0.06, 0.34),
-    new THREE.Vector2(0.09, 0.50),
-    new THREE.Vector2(0.09, 0.52),
-    new THREE.Vector2(0.10, 0.58),
-    new THREE.Vector2(0.10, 0.65),
-    new THREE.Vector2(0.00, 0.65),
-  ];
-}
-
-function rookProfile(): THREE.Vector2[] {
-  return [
-    new THREE.Vector2(0.00, 0.00),
-    new THREE.Vector2(0.20, 0.00),
-    new THREE.Vector2(0.22, 0.04),
-    new THREE.Vector2(0.18, 0.06),
-    new THREE.Vector2(0.13, 0.12),
-    new THREE.Vector2(0.11, 0.22),
-    new THREE.Vector2(0.13, 0.26),
-    new THREE.Vector2(0.14, 0.55),
-    new THREE.Vector2(0.18, 0.58),
-    new THREE.Vector2(0.18, 0.75),
-    new THREE.Vector2(0.16, 0.77),
-    new THREE.Vector2(0.16, 0.80),
-    new THREE.Vector2(0.00, 0.80),
-  ];
-}
-
-function knightProfile(): THREE.Vector2[] {
-  // Knight uses lathe for the base/neck; head detail added separately
-  return [
-    new THREE.Vector2(0.00, 0.00),
-    new THREE.Vector2(0.21, 0.00),
-    new THREE.Vector2(0.23, 0.04),
-    new THREE.Vector2(0.19, 0.07),
-    new THREE.Vector2(0.13, 0.14),
-    new THREE.Vector2(0.10, 0.26),
-    new THREE.Vector2(0.11, 0.32),
-    new THREE.Vector2(0.10, 0.50),
-    new THREE.Vector2(0.08, 0.54),
-    new THREE.Vector2(0.08, 0.70),
-    new THREE.Vector2(0.00, 0.70),
-  ];
-}
-
-function bishopProfile(): THREE.Vector2[] {
-  return [
-    new THREE.Vector2(0.00, 0.00),
-    new THREE.Vector2(0.20, 0.00),
-    new THREE.Vector2(0.22, 0.04),
-    new THREE.Vector2(0.18, 0.06),
-    new THREE.Vector2(0.12, 0.13),
-    new THREE.Vector2(0.09, 0.24),
-    new THREE.Vector2(0.11, 0.28),
-    new THREE.Vector2(0.09, 0.32),
-    new THREE.Vector2(0.06, 0.50),
-    new THREE.Vector2(0.05, 0.70),
-    new THREE.Vector2(0.04, 0.80),
-    new THREE.Vector2(0.05, 0.86),
-    new THREE.Vector2(0.04, 0.90),
-    new THREE.Vector2(0.00, 0.90),
-  ];
-}
-
-function queenProfile(): THREE.Vector2[] {
-  return [
-    new THREE.Vector2(0.00, 0.00),
-    new THREE.Vector2(0.22, 0.00),
-    new THREE.Vector2(0.24, 0.04),
-    new THREE.Vector2(0.20, 0.07),
-    new THREE.Vector2(0.13, 0.14),
-    new THREE.Vector2(0.10, 0.26),
-    new THREE.Vector2(0.12, 0.30),
-    new THREE.Vector2(0.10, 0.34),
-    new THREE.Vector2(0.07, 0.56),
-    new THREE.Vector2(0.08, 0.72),
-    new THREE.Vector2(0.12, 0.78),
-    new THREE.Vector2(0.13, 0.84),
-    new THREE.Vector2(0.10, 0.90),
-    new THREE.Vector2(0.07, 0.96),
-    new THREE.Vector2(0.05, 1.00),
-    new THREE.Vector2(0.00, 1.00),
-  ];
-}
-
-function kingProfile(): THREE.Vector2[] {
-  return [
-    new THREE.Vector2(0.00, 0.00),
-    new THREE.Vector2(0.23, 0.00),
-    new THREE.Vector2(0.25, 0.04),
-    new THREE.Vector2(0.21, 0.07),
-    new THREE.Vector2(0.14, 0.15),
-    new THREE.Vector2(0.11, 0.28),
-    new THREE.Vector2(0.13, 0.32),
-    new THREE.Vector2(0.11, 0.36),
-    new THREE.Vector2(0.08, 0.58),
-    new THREE.Vector2(0.09, 0.74),
-    new THREE.Vector2(0.13, 0.80),
-    new THREE.Vector2(0.13, 0.88),
-    new THREE.Vector2(0.09, 0.92),
-    new THREE.Vector2(0.00, 0.92),
-  ];
-}
-
-// ---------------------------------------------------------------------------
-// Piece factory
-// Returns a THREE.Group containing the lathe body + any detail meshes.
-// All pieces are scaled to fit in a 1-unit tall bounding box and then
-// uniformly scaled by `scale` to fit the board square size.
-// ---------------------------------------------------------------------------
-
-const PIECE_SCALE = 0.72; // world units per piece height
-
-function makeMaterial(side: 'white' | 'black'): THREE.MeshStandardMaterial {
-  if (side === 'white') {
-    return new THREE.MeshStandardMaterial({
-      color: 0xc8a46e,       // warm maple
-      roughness: 0.35,
-      metalness: 0.0,
-      envMapIntensity: 0.6,
-    });
-  } else {
-    return new THREE.MeshStandardMaterial({
-      color: 0x2c1a0e,       // dark walnut
-      roughness: 0.40,
-      metalness: 0.0,
-      envMapIntensity: 0.5,
-    });
-  }
-}
-
-function buildLathe(
-  profile: THREE.Vector2[],
-  mat: THREE.MeshStandardMaterial,
-  segments = 48,
-): THREE.Mesh {
-  const geo = new THREE.LatheGeometry(profile, segments);
-  geo.computeVertexNormals();
-  return new THREE.Mesh(geo, mat);
-}
+const PROFILES: Record<string, THREE.Vector2[]> = {
+  pawn: [
+    v2(0,.00),v2(.18,.00),v2(.20,.04),v2(.16,.06),v2(.10,.10),
+    v2(.08,.22),v2(.10,.26),v2(.08,.30),v2(.06,.34),v2(.09,.50),
+    v2(.09,.52),v2(.10,.58),v2(.10,.65),v2(.00,.65),
+  ],
+  rook: [
+    v2(0,.00),v2(.20,.00),v2(.22,.04),v2(.18,.06),v2(.13,.12),
+    v2(.11,.22),v2(.13,.26),v2(.14,.55),v2(.18,.58),v2(.18,.75),
+    v2(.16,.77),v2(.16,.80),v2(.00,.80),
+  ],
+  knight: [
+    v2(0,.00),v2(.21,.00),v2(.23,.04),v2(.19,.07),v2(.13,.14),
+    v2(.10,.26),v2(.11,.32),v2(.10,.50),v2(.08,.54),v2(.08,.70),v2(.00,.70),
+  ],
+  bishop: [
+    v2(0,.00),v2(.20,.00),v2(.22,.04),v2(.18,.06),v2(.12,.13),
+    v2(.09,.24),v2(.11,.28),v2(.09,.32),v2(.06,.50),v2(.05,.70),
+    v2(.04,.80),v2(.05,.86),v2(.04,.90),v2(.00,.90),
+  ],
+  queen: [
+    v2(0,.00),v2(.22,.00),v2(.24,.04),v2(.20,.07),v2(.13,.14),
+    v2(.10,.26),v2(.12,.30),v2(.10,.34),v2(.07,.56),v2(.08,.72),
+    v2(.12,.78),v2(.13,.84),v2(.10,.90),v2(.07,.96),v2(.05,1.0),v2(.00,1.0),
+  ],
+  king: [
+    v2(0,.00),v2(.23,.00),v2(.25,.04),v2(.21,.07),v2(.14,.15),
+    v2(.11,.28),v2(.13,.32),v2(.11,.36),v2(.08,.58),v2(.09,.74),
+    v2(.13,.80),v2(.13,.88),v2(.09,.92),v2(.00,.92),
+  ],
+};
 
 function makePieceMesh(type: string, side: 'white' | 'black'): THREE.Group {
-  const mat = makeMaterial(side);
-  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial(
+    side === 'white'
+      ? { color: 0xc8a46e, roughness: 0.35, metalness: 0 }
+      : { color: 0x2c1a0e, roughness: 0.40, metalness: 0 },
+  );
+  const g = new THREE.Group();
+  const profile = PROFILES[type] ?? PROFILES.pawn;
+  const body = new THREE.Mesh(new THREE.LatheGeometry(profile, 40), mat);
+  body.geometry.computeVertexNormals();
+  g.add(body);
 
-  switch (type) {
-    case 'pawn': {
-      const body = buildLathe(pawnProfile(), mat);
-      group.add(body);
-      break;
-    }
-    case 'rook': {
-      const body = buildLathe(rookProfile(), mat);
-      group.add(body);
-      // Battlements — 4 small boxes on top
-      for (let i = 0; i < 4; i++) {
-        const angle = (i / 4) * Math.PI * 2;
-        const tooth = new THREE.Mesh(
-          new THREE.BoxGeometry(0.06, 0.08, 0.06),
-          mat,
-        );
-        tooth.position.set(
-          Math.cos(angle) * 0.12,
-          0.84,
-          Math.sin(angle) * 0.12,
-        );
-        group.add(tooth);
-      }
-      break;
-    }
-    case 'knight': {
-      const base = buildLathe(knightProfile(), mat);
-      group.add(base);
-      // Horse head: elongated box tilted forward
-      const head = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, 0.26, 0.20),
-        mat,
-      );
-      head.position.set(0, 0.82, 0.06);
-      head.rotation.x = -0.35;
-      group.add(head);
-      // Snout
-      const snout = new THREE.Mesh(
-        new THREE.BoxGeometry(0.10, 0.10, 0.14),
-        mat,
-      );
-      snout.position.set(0, 0.76, 0.18);
-      group.add(snout);
-      break;
-    }
-    case 'bishop': {
-      const body = buildLathe(bishopProfile(), mat);
-      group.add(body);
-      // Small sphere finial
-      const ball = new THREE.Mesh(
-        new THREE.SphereGeometry(0.05, 16, 12),
-        mat,
-      );
-      ball.position.y = 0.94;
-      group.add(ball);
-      break;
-    }
-    case 'queen': {
-      const body = buildLathe(queenProfile(), mat);
-      group.add(body);
-      // Crown points — 8 small spheres around the rim
-      for (let i = 0; i < 8; i++) {
-        const angle = (i / 8) * Math.PI * 2;
-        const point = new THREE.Mesh(
-          new THREE.SphereGeometry(0.03, 10, 8),
-          mat,
-        );
-        point.position.set(
-          Math.cos(angle) * 0.10,
-          1.04,
-          Math.sin(angle) * 0.10,
-        );
-        group.add(point);
-      }
-      break;
-    }
-    case 'king': {
-      const body = buildLathe(kingProfile(), mat);
-      group.add(body);
-      // Cross: vertical bar
-      const crossV = new THREE.Mesh(
-        new THREE.BoxGeometry(0.04, 0.22, 0.04),
-        mat,
-      );
-      crossV.position.y = 1.02;
-      group.add(crossV);
-      // Cross: horizontal bar
-      const crossH = new THREE.Mesh(
-        new THREE.BoxGeometry(0.16, 0.04, 0.04),
-        mat,
-      );
-      crossH.position.y = 1.06;
-      group.add(crossH);
-      break;
-    }
-    default: {
-      group.add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), mat));
+  if (type === 'rook') {
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const t = new THREE.Mesh(new THREE.BoxGeometry(.06,.08,.06), mat);
+      t.position.set(Math.cos(a)*.12, .84, Math.sin(a)*.12);
+      g.add(t);
     }
   }
+  if (type === 'knight') {
+    const h = new THREE.Mesh(new THREE.BoxGeometry(.14,.26,.20), mat);
+    h.position.set(0,.82,.06); h.rotation.x = -.35; g.add(h);
+    const s = new THREE.Mesh(new THREE.BoxGeometry(.10,.10,.14), mat);
+    s.position.set(0,.76,.18); g.add(s);
+  }
+  if (type === 'bishop') {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(.05,14,10), mat);
+    b.position.y = .94; g.add(b);
+  }
+  if (type === 'queen') {
+    for (let i = 0; i < 8; i++) {
+      const a = (i/8)*Math.PI*2;
+      const p = new THREE.Mesh(new THREE.SphereGeometry(.03,8,6), mat);
+      p.position.set(Math.cos(a)*.10, 1.04, Math.sin(a)*.10); g.add(p);
+    }
+  }
+  if (type === 'king') {
+    const cv = new THREE.Mesh(new THREE.BoxGeometry(.04,.22,.04), mat);
+    cv.position.y = 1.02; g.add(cv);
+    const ch = new THREE.Mesh(new THREE.BoxGeometry(.16,.04,.04), mat);
+    ch.position.y = 1.06; g.add(ch);
+  }
 
-  group.scale.setScalar(PIECE_SCALE);
-  return group;
+  g.scale.setScalar(0.72);
+  return g;
 }
 
 // ---------------------------------------------------------------------------
-// Physics helpers
+// Hook
 // ---------------------------------------------------------------------------
-
-function makePieceBody(x: number, y: number, dropHeight: number): CANNON.Body {
-  const shape = new CANNON.Cylinder(0.15, 0.20, 0.70, 12);
-  const body = new CANNON.Body({ mass: 1, shape });
-  body.position.set(x - 3.5, dropHeight, y - 3.5);
-  body.linearDamping = 0.6;
-  body.angularDamping = 0.9;
-  return body;
-}
-
-// ---------------------------------------------------------------------------
-// Main hook
-// ---------------------------------------------------------------------------
+type PieceEntry = { group: THREE.Group; body: CANNON.Body | null; pos: Position };
 
 export default function useChess3D() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Three.js
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const sceneRef    = useRef<THREE.Scene | null>(null);
-  const cameraRef   = useRef<THREE.PerspectiveCamera | null>(null);
-  const controlsRef = useRef<OrbitControls | null>(null);
-  const rafRef      = useRef<number>(0);
-  const shadowLightRef = useRef<THREE.DirectionalLight | null>(null);
+  // Three + cannon refs (stable across renders)
+  const rendererRef    = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef       = useRef<THREE.Scene | null>(null);
+  const cameraRef      = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef    = useRef<OrbitControls | null>(null);
+  const worldRef       = useRef<CANNON.World | null>(null);
+  const rafRef         = useRef(0);
 
-  // cannon-es
-  const physicsWorldRef = useRef<CANNON.World | null>(null);
+  const squaresRef     = useRef<{ mesh: THREE.Mesh; pos: Position }[]>([]);
+  const piecesRef      = useRef<PieceEntry[]>([]);
+  const hlRef          = useRef<THREE.Mesh[]>([]);
+  const readyRef       = useRef(false);
 
-  // Board & piece objects
-  const boardSquaresRef = useRef<{ mesh: THREE.Mesh; position: Position }[]>([]);
-  const pieceMeshesRef  = useRef<{ group: THREE.Group; body: CANNON.Body | null; position: Position }[]>([]);
-  const highlightMeshesRef = useRef<THREE.Mesh[]>([]);
-  const boardReadyRef   = useRef(false);
+  // Game state — all in refs so Three.js callbacks always see current values
+  const gsRef   = useRef<GameState>(createInitialState());
+  const histRef = useRef<string[]>([]);
+  const selRef  = useRef<Position | null>(null);
+  const vmRef   = useRef<Position[]>([]);
+  const aiRef   = useRef(false);
 
-  // Game state (refs for BabylonJS-free callbacks)
-  const gameStateRef    = useRef<GameState>(createInitialState());
-  const moveHistoryRef  = useRef<string[]>([]);
-  const selectedSquareRef = useRef<Position | null>(null);
-  const validMovesRef   = useRef<Position[]>([]);
-  const isThinkingRef   = useRef(false);
+  // Stable callback ref — avoids stale closure in the pointer listener
+  const clickRef = useRef<(p: Position) => void>(() => {});
 
-  // React state for UI
-  const [gameState, setGameState]     = useState<GameState>(createInitialState());
-  const [selectedSquare, setSelectedSquare] = useState<Position | null>(null);
-  const [validMoves, setValidMoves]   = useState<Position[]>([]);
-  const [isThinking, setIsThinking]   = useState(false);
-  const [gameStatus, setGameStatus]   = useState('Your turn');
-  const [moveHistory, setMoveHistory] = useState<string[]>([]);
+  // React UI state
+  const [gameState, setGameState]   = useState<GameState>(() => createInitialState());
+  const [selSq, setSelSq]           = useState<Position | null>(null);
+  const [vm, setVm]                 = useState<Position[]>([]);
+  const [isThinking, setIsThinking] = useState(false);
+  const [status, setStatus]         = useState('Your turn');
+  const [history, setHistory]       = useState<string[]>([]);
 
-  // -------------------------------------------------------------------------
-  // UI sync
-  // -------------------------------------------------------------------------
-  const syncUI = useCallback((
-    state: GameState,
-    history: string[],
-    thinking: boolean,
-    status: string,
-  ) => {
-    setGameState({ ...state });
-    setMoveHistory([...history]);
-    setIsThinking(thinking);
-    if (status) setGameStatus(status);
+  const syncUI = useCallback((s: GameState, h: string[], ai: boolean, st: string) => {
+    setGameState({ ...s });
+    setHistory([...h]);
+    setIsThinking(ai);
+    if (st) setStatus(st);
   }, []);
 
-  // -------------------------------------------------------------------------
-  // Highlights
-  // -------------------------------------------------------------------------
-  const clearHighlights = useCallback(() => {
-    if (!sceneRef.current) return;
-    highlightMeshesRef.current.forEach(m => sceneRef.current!.remove(m));
-    highlightMeshesRef.current = [];
+  // ---- highlights ----
+  const clearHL = useCallback(() => {
+    hlRef.current.forEach(m => sceneRef.current?.remove(m));
+    hlRef.current = [];
   }, []);
 
-  const showHighlights = useCallback((positions: Position[]) => {
-    if (!sceneRef.current) return;
-    clearHighlights();
+  const showHL = useCallback((positions: Position[]) => {
+    clearHL();
+    const sc = sceneRef.current; if (!sc) return;
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x22cc44,
-      transparent: true,
-      opacity: 0.65,
-      roughness: 1,
-      metalness: 0,
+      color: 0x22cc44, transparent: true, opacity: 0.70,
+      roughness: 1, metalness: 0, depthWrite: false,
     });
-    positions.forEach(pos => {
-      const geo = new THREE.CylinderGeometry(0.22, 0.22, 0.04, 24);
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(pos.x - 3.5, 0.12, pos.y - 3.5);
-      m.receiveShadow = false;
-      sceneRef.current!.add(m);
-      highlightMeshesRef.current.push(m);
-    });
-  }, [clearHighlights]);
+    for (const p of positions) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(.20,.20,.03,24), mat);
+      m.position.set(p.x - 3.5, .13, p.y - 3.5);
+      m.renderOrder = 1;
+      sc.add(m);
+      hlRef.current.push(m);
+    }
+  }, [clearHL]);
 
-  // -------------------------------------------------------------------------
-  // Pieces
-  // -------------------------------------------------------------------------
-  const clearPieces = useCallback(() => {
-    const world = physicsWorldRef.current;
-    pieceMeshesRef.current.forEach(({ group, body }) => {
-      sceneRef.current?.remove(group);
-      if (body && world) world.removeBody(body);
-    });
-    pieceMeshesRef.current = [];
+  // ---- square colours ----
+  const refreshColors = useCallback((sel: Position | null, highs: Position[]) => {
+    for (const { mesh, pos: p } of squaresRef.current) {
+      const dark = (p.x + p.y) % 2 === 1;
+      const isSel = sel && sel.x === p.x && sel.y === p.y;
+      const isHL  = highs.some(h => h.x === p.x && h.y === p.y);
+      const mat   = mesh.material as THREE.MeshStandardMaterial;
+      if (isSel)      { mat.color.setHex(0xc9a84c); mat.emissive.setHex(0x443010); }
+      else if (isHL)  { mat.color.setHex(0x336622); mat.emissive.setHex(0x112208); }
+      else if (dark)  { mat.color.setHex(0x3b2a1a); mat.emissive.setHex(0x000000); }
+      else            { mat.color.setHex(0xe8d5b0); mat.emissive.setHex(0x000000); }
+    }
   }, []);
 
-  const spawnPieces = useCallback((state: GameState, animate = false) => {
+  // ---- piece mesh management ----
+  const clearPieces = useCallback(() => {
+    const w = worldRef.current;
+    for (const { group, body } of piecesRef.current) {
+      sceneRef.current?.remove(group);
+      if (body && w) w.removeBody(body);
+    }
+    piecesRef.current = [];
+  }, []);
+
+  const spawnPieces = useCallback((gs: GameState, physics = false) => {
     if (!sceneRef.current) return;
     clearPieces();
-    const world = physicsWorldRef.current;
-
+    const w = worldRef.current;
     for (let y = 0; y < 8; y++) {
       for (let x = 0; x < 8; x++) {
-        const piece = state.board[x][y];
+        const piece = gs.board[x][y];
         if (!piece) continue;
-
         const group = makePieceMesh(piece.type, piece.side);
-        const wx = x - 3.5;
-        const wz = y - 3.5;
-
-        if (animate && world) {
-          // drop from above with physics
-          const dropH = 1.5 + Math.random() * 1.2;
-          const body = makePieceBody(x, y, dropH);
-          world.addBody(body);
-          group.position.set(wx, dropH, wz);
+        const wx = x - 3.5, wz = y - 3.5;
+        if (physics && w) {
+          const dh = 1.8 + Math.random() * 1.4;
+          const bd = new CANNON.Body({
+            mass: 1,
+            shape: new CANNON.Cylinder(.14,.19,.60,10),
+            linearDamping: .6, angularDamping: .9,
+          });
+          bd.position.set(wx, dh, wz);
+          w.addBody(bd);
+          group.position.set(wx, dh, wz);
           sceneRef.current.add(group);
-          pieceMeshesRef.current.push({ group, body, position: { x, y } });
+          piecesRef.current.push({ group, body: bd, pos: { x, y } });
         } else {
-          group.position.set(wx, 0.10, wz);
+          group.position.set(wx, .10, wz);
+          group.rotation.set(0, 0, 0);
           sceneRef.current.add(group);
-          pieceMeshesRef.current.push({ group, body: null, position: { x, y } });
+          piecesRef.current.push({ group, body: null, pos: { x, y } });
         }
       }
     }
   }, [clearPieces]);
 
-  // -------------------------------------------------------------------------
-  // Square-colour update (selection)
-  // -------------------------------------------------------------------------
-  const refreshSquareColors = useCallback((
-    selected: Position | null,
-    highlights: Position[],
-  ) => {
-    boardSquaresRef.current.forEach(({ mesh, position: p }) => {
-      const isDark = (p.x + p.y) % 2 === 1;
-      const isSelected = selected && selected.x === p.x && selected.y === p.y;
-      const isHighlight = highlights.some(h => h.x === p.x && h.y === p.y);
-      const mat = mesh.material as THREE.MeshStandardMaterial;
-      if (isSelected) {
-        mat.color.setHex(0xc9a84c);
-        mat.emissive.setHex(0x443010);
-      } else if (isHighlight) {
-        mat.color.setHex(0x336622);
-        mat.emissive.setHex(0x112208);
-      } else if (isDark) {
-        mat.color.setHex(0x3b2a1a);
-        mat.emissive.setHex(0x000000);
-      } else {
-        mat.color.setHex(0xe8d5b0);
-        mat.emissive.setHex(0x000000);
-      }
-    });
+  // ---- move a single piece on the board ----
+  const moveMesh = useCallback((from: Position, to: Position) => {
+    const w = worldRef.current;
+    // remove captured piece if any
+    const cap = piecesRef.current.find(p => p.pos.x === to.x && p.pos.y === to.y);
+    if (cap) {
+      sceneRef.current?.remove(cap.group);
+      if (cap.body && w) w.removeBody(cap.body);
+      piecesRef.current = piecesRef.current.filter(p => p !== cap);
+    }
+    // move source piece
+    const src = piecesRef.current.find(p => p.pos.x === from.x && p.pos.y === from.y);
+    if (src) {
+      if (src.body && w) { w.removeBody(src.body); src.body = null; }
+      src.pos = { x: to.x, y: to.y };
+      src.group.position.set(to.x - 3.5, .10, to.y - 3.5);
+      src.group.rotation.set(0, 0, 0);
+    }
   }, []);
 
-  // -------------------------------------------------------------------------
-  // AI move
-  // -------------------------------------------------------------------------
-  const doAiMove = useCallback(async (
-    currentState: GameState,
-    currentHistory: string[],
-  ) => {
-    isThinkingRef.current = true;
-    syncUI(currentState, currentHistory, true, 'AI thinking...');
-
-    const aiMove = await getBestMoveAsync(currentState, 'black', 3);
+  // ---- AI ----
+  const doAiMove = useCallback(async (gs: GameState, hist: string[]) => {
+    aiRef.current = true;
+    syncUI(gs, hist, true, 'AI thinking...');
+    const aiMove = await getBestMoveAsync(gs, 'black', 3);
     if (aiMove) {
-      const aiState = applyMoveToState(currentState, aiMove);
-      const aiMoveStr = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
-      const aiHistory = [...currentHistory, aiMoveStr];
-
-      gameStateRef.current = aiState;
-      moveHistoryRef.current = aiHistory;
-      isThinkingRef.current = false;
-
-      // Move the piece mesh
-      const src = pieceMeshesRef.current.find(
-        p => p.position.x === aiMove.from.x && p.position.y === aiMove.from.y,
-      );
-      const dst = pieceMeshesRef.current.find(
-        p => p.position.x === aiMove.to.x && p.position.y === aiMove.to.y,
-      );
-      if (dst) {
-        sceneRef.current?.remove(dst.group);
-        if (dst.body && physicsWorldRef.current) physicsWorldRef.current.removeBody(dst.body);
-        pieceMeshesRef.current = pieceMeshesRef.current.filter(p => p !== dst);
-      }
-      if (src) {
-        src.position = { x: aiMove.to.x, y: aiMove.to.y };
-        src.group.position.set(aiMove.to.x - 3.5, 0.10, aiMove.to.y - 3.5);
-      }
-
-      let status = 'Your turn';
-      if (isCheckmate(aiState, 'white')) status = 'Checkmate — AI wins!';
-      else if (isStalemate(aiState, 'white')) status = 'Draw by stalemate';
-      else if (isInCheck(aiState.board, 'white')) status = 'Check! Your turn';
-
-      syncUI(aiState, aiHistory, false, status);
+      const next = applyMoveToState(gs, aiMove);
+      const str  = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
+      const nh   = [...hist, str];
+      moveMesh(aiMove.from, aiMove.to);
+      gsRef.current   = next;
+      histRef.current = nh;
+      aiRef.current   = false;
+      let st = 'Your turn';
+      if (isCheckmate(next, 'white'))          st = 'Checkmate — AI wins!';
+      else if (isStalemate(next, 'white'))     st = 'Draw by stalemate';
+      else if (isInCheck(next.board, 'white')) st = 'Check! Your turn';
+      syncUI(next, nh, false, st);
     } else {
-      isThinkingRef.current = false;
-      syncUI(currentState, currentHistory, false, 'Draw — no moves');
+      aiRef.current = false;
+      syncUI(gs, hist, false, 'Draw — no moves');
     }
-  }, [syncUI]);
+  }, [syncUI, moveMesh]);
 
-  // -------------------------------------------------------------------------
-  // Execute player move
-  // -------------------------------------------------------------------------
+  // ---- execute player move ----
   const executeMove = useCallback((move: Move) => {
-    const current = gameStateRef.current;
-    const newState = applyMoveToState(current, move);
-    const moveStr = `${toAlgebraic(move.from)}${toAlgebraic(move.to)}`;
-    const newHistory = [...moveHistoryRef.current, moveStr];
+    const gs      = gsRef.current;
+    const next    = applyMoveToState(gs, move);
+    const str     = `${toAlgebraic(move.from)}${toAlgebraic(move.to)}`;
+    const nh      = [...histRef.current, str];
+    moveMesh(move.from, move.to);
+    gsRef.current      = next;
+    selRef.current     = null;
+    vmRef.current      = [];
+    histRef.current    = nh;
+    clearHL();
+    refreshColors(null, []);
+    setSelSq(null); setVm([]);
+    if (isCheckmate(next, 'black')) { syncUI(next, nh, false, 'Checkmate — You win!'); return; }
+    if (isStalemate(next, 'black')) { syncUI(next, nh, false, 'Draw by stalemate');    return; }
+    const st = isInCheck(next.board, 'black') ? 'Check! AI thinking...' : 'AI thinking...';
+    syncUI(next, nh, false, st);
+    doAiMove(next, nh);
+  }, [syncUI, doAiMove, moveMesh, clearHL, refreshColors]);
 
-    gameStateRef.current = newState;
-    selectedSquareRef.current = null;
-    validMovesRef.current = [];
-    moveHistoryRef.current = newHistory;
-
-    // Move the piece mesh immediately
-    const dst = pieceMeshesRef.current.find(
-      p => p.position.x === move.to.x && p.position.y === move.to.y,
-    );
-    const src = pieceMeshesRef.current.find(
-      p => p.position.x === move.from.x && p.position.y === move.from.y,
-    );
-    if (dst) {
-      sceneRef.current?.remove(dst.group);
-      if (dst.body && physicsWorldRef.current) physicsWorldRef.current.removeBody(dst.body);
-      pieceMeshesRef.current = pieceMeshesRef.current.filter(p => p !== dst);
-    }
-    if (src) {
-      src.position = { x: move.to.x, y: move.to.y };
-      src.group.position.set(move.to.x - 3.5, 0.10, move.to.y - 3.5);
-    }
-
-    clearHighlights();
-    refreshSquareColors(null, []);
-    setSelectedSquare(null);
-    setValidMoves([]);
-
-    if (isCheckmate(newState, 'black')) { syncUI(newState, newHistory, false, 'Checkmate — You win!'); return; }
-    if (isStalemate(newState, 'black')) { syncUI(newState, newHistory, false, 'Draw by stalemate'); return; }
-
-    const status = isInCheck(newState.board, 'black') ? 'Check! AI thinking...' : 'AI thinking...';
-    syncUI(newState, newHistory, false, status);
-    doAiMove(newState, newHistory);
-  }, [syncUI, doAiMove, clearHighlights, refreshSquareColors]);
-
-  // -------------------------------------------------------------------------
-  // Click / square selection
-  // -------------------------------------------------------------------------
+  // ---- click handler (always latest via ref) ----
   const handleSquareClick = useCallback((pos: Position) => {
-    if (isThinkingRef.current) return;
-    if (gameStateRef.current.turn !== 'white') return;
+    if (aiRef.current) return;
+    if (gsRef.current.turn !== 'white') return;
+    const gs    = gsRef.current;
+    const piece = getPiece(gs.board, pos);
 
-    const current = gameStateRef.current;
-    const piece = getPiece(current.board, pos);
-
-    if (selectedSquareRef.current) {
-      const isValid = validMovesRef.current.some(m => m.x === pos.x && m.y === pos.y);
-      if (isValid) {
-        const move = getValidMoves(current, selectedSquareRef.current).find(
-          m => m.to.x === pos.x && m.to.y === pos.y,
-        );
+    if (selRef.current) {
+      if (vmRef.current.some(m => m.x === pos.x && m.y === pos.y)) {
+        const move = getValidMoves(gs, selRef.current)
+          .find(m => m.to.x === pos.x && m.to.y === pos.y);
         if (move) { executeMove(move); return; }
       }
     }
 
     if (piece && piece.side === 'white') {
-      selectedSquareRef.current = pos;
-      const moves = getValidMoves(current, pos);
-      validMovesRef.current = moves.map(m => m.to);
-      setSelectedSquare(pos);
-      setValidMoves(moves.map(m => m.to));
-      refreshSquareColors(pos, moves.map(m => m.to));
-      showHighlights(moves.map(m => m.to));
+      const moves = getValidMoves(gs, pos);
+      selRef.current = pos;
+      vmRef.current  = moves.map(m => m.to);
+      setSelSq(pos); setVm(moves.map(m => m.to));
+      refreshColors(pos, moves.map(m => m.to));
+      showHL(moves.map(m => m.to));
     } else {
-      selectedSquareRef.current = null;
-      validMovesRef.current = [];
-      setSelectedSquare(null);
-      setValidMoves([]);
-      refreshSquareColors(null, []);
-      clearHighlights();
+      selRef.current = null; vmRef.current = [];
+      setSelSq(null); setVm([]);
+      refreshColors(null, []);
+      clearHL();
     }
-  }, [executeMove, refreshSquareColors, showHighlights, clearHighlights]);
+  }, [executeMove, refreshColors, showHL, clearHL]);
 
-  // -------------------------------------------------------------------------
-  // Scene setup (runs once on mount)
-  // -------------------------------------------------------------------------
+  // Keep clickRef always pointing at the latest handleSquareClick
+  useEffect(() => { clickRef.current = handleSquareClick; });
+
+  // ---- scene setup — once ----
   useEffect(() => {
-    if (!canvasRef.current || rendererRef.current) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
     let disposed = false;
+    let rafInit  = 0;
+    let cleanup  = () => {};
 
-    // --- Renderer ---
-    const renderer = new THREE.WebGLRenderer({
-      canvas: canvasRef.current,
-      antialias: true,
-    });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(canvasRef.current.clientWidth, canvasRef.current.clientHeight);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    rendererRef.current = renderer;
-
-    // --- Scene ---
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0a0907);
-    scene.fog = new THREE.Fog(0x0a0907, 18, 32);
-    sceneRef.current = scene;
-
-    // --- Camera ---
-    const aspect = canvasRef.current.clientWidth / canvasRef.current.clientHeight;
-    const camera = new THREE.PerspectiveCamera(42, aspect, 0.1, 60);
-    camera.position.set(0, 9, 9);
-    camera.lookAt(0, 0, 0);
-    cameraRef.current = camera;
-
-    // --- Controls ---
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 0, 0);
-    controls.minDistance = 5;
-    controls.maxDistance = 18;
-    controls.minPolarAngle = 0.2;
-    controls.maxPolarAngle = Math.PI / 2.1;
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.enablePan = false;
-    controlsRef.current = controls;
-
-    // --- Lighting ---
-    // Warm key light with shadows
-    const keyLight = new THREE.DirectionalLight(0xfff3e0, 2.2);
-    keyLight.position.set(5, 10, 6);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.camera.near = 0.5;
-    keyLight.shadow.camera.far = 30;
-    keyLight.shadow.camera.left = -8;
-    keyLight.shadow.camera.right = 8;
-    keyLight.shadow.camera.top = 8;
-    keyLight.shadow.camera.bottom = -8;
-    keyLight.shadow.bias = -0.001;
-    scene.add(keyLight);
-    shadowLightRef.current = keyLight;
-
-    // Cool fill
-    const fillLight = new THREE.DirectionalLight(0xd0e8ff, 0.5);
-    fillLight.position.set(-4, 6, -3);
-    scene.add(fillLight);
-
-    // Ambient
-    scene.add(new THREE.AmbientLight(0x403020, 0.8));
-
-    // Rim light (behind-below, adds depth to pieces)
-    const rimLight = new THREE.PointLight(0xc9a84c, 0.6, 20);
-    rimLight.position.set(-3, 1, -5);
-    scene.add(rimLight);
-
-    // Environment map (simple RoomEnvironment replacement with PMREMGenerator)
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
-
-    // --- Physics world ---
-    const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18, 0) });
-    world.broadphase = new CANNON.SAPBroadphase(world);
-    (world.solver as any).iterations = 10;
-    physicsWorldRef.current = world;
-
-    // Ground plane for physics
-    const groundBody = new CANNON.Body({
-      type: CANNON.Body.STATIC,
-      shape: new CANNON.Plane(),
-    });
-    groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
-    groundBody.position.set(0, 0.05, 0);
-    world.addBody(groundBody);
-
-    // --- Board base ---
-    const baseGeo = new THREE.BoxGeometry(9.2, 0.35, 9.2);
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1008,
-      roughness: 0.6,
-      metalness: 0.1,
-    });
-    const base = new THREE.Mesh(baseGeo, baseMat);
-    base.position.y = -0.225;
-    base.receiveShadow = true;
-    scene.add(base);
-
-    // Subtle border trim
-    const borderGeo = new THREE.BoxGeometry(9.4, 0.06, 9.4);
-    const borderMat = new THREE.MeshStandardMaterial({ color: 0xc9a84c, roughness: 0.3, metalness: 0.4 });
-    const border = new THREE.Mesh(borderGeo, borderMat);
-    border.position.y = -0.02;
-    border.receiveShadow = true;
-    scene.add(border);
-
-    // --- Board squares ---
-    boardSquaresRef.current = [];
-    for (let y = 0; y < 8; y++) {
-      for (let x = 0; x < 8; x++) {
-        const isDark = (x + y) % 2 === 1;
-        const sqGeo = new THREE.BoxGeometry(1.0, 0.08, 1.0);
-        const sqMat = new THREE.MeshStandardMaterial({
-          color: isDark ? 0x3b2a1a : 0xe8d5b0,
-          roughness: isDark ? 0.70 : 0.45,
-          metalness: 0.0,
-        });
-        const sq = new THREE.Mesh(sqGeo, sqMat);
-        sq.position.set(x - 3.5, 0.04, y - 3.5);
-        sq.receiveShadow = true;
-        scene.add(sq);
-        boardSquaresRef.current.push({ mesh: sq, position: { x, y } });
-      }
-    }
-
-    boardReadyRef.current = true;
-
-    // --- Spawn initial pieces with drop animation ---
-    spawnPieces(gameStateRef.current, true);
-
-    // --- Raycaster for click ---
-    const raycaster = new THREE.Raycaster();
-    const mouse = new THREE.Vector2();
-    const onPointerDown = (e: PointerEvent) => {
-      if (!canvasRef.current) return;
-      const rect = canvasRef.current.getBoundingClientRect();
-      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(mouse, camera);
-      const squareMeshes = boardSquaresRef.current.map(s => s.mesh);
-      const hits = raycaster.intersectObjects(squareMeshes);
-      if (hits.length > 0) {
-        const sq = boardSquaresRef.current.find(s => s.mesh === hits[0].object);
-        if (sq) handleSquareClick(sq.position);
-      }
-    };
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
-
-    // --- Resize handler ---
-    const onResize = () => {
-      if (!canvasRef.current) return;
-      const w = canvasRef.current.clientWidth;
-      const h = canvasRef.current.clientHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    };
-    window.addEventListener('resize', onResize);
-
-    // --- Render loop ---
-    const clock = new THREE.Clock();
-    let physicsAccum = 0;
-    const FIXED_STEP = 1 / 60;
-
-    const animate = () => {
+    const boot = () => {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (w === 0 || h === 0) { rafInit = requestAnimationFrame(boot); return; }
       if (disposed) return;
-      rafRef.current = requestAnimationFrame(animate);
-      controls.update();
 
-      // Step physics
-      const dt = clock.getDelta();
-      physicsAccum += dt;
-      while (physicsAccum >= FIXED_STEP) {
-        world.step(FIXED_STEP);
-        physicsAccum -= FIXED_STEP;
+      // renderer
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setSize(w, h, false);
+      renderer.shadowMap.enabled   = true;
+      renderer.shadowMap.type      = THREE.PCFSoftShadowMap;
+      renderer.toneMapping         = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.1;
+      renderer.outputColorSpace    = THREE.SRGBColorSpace;
+      rendererRef.current = renderer;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0a0907);
+      scene.fog = new THREE.Fog(0x0a0907, 18, 32);
+      sceneRef.current = scene;
+
+      const camera = new THREE.PerspectiveCamera(42, w / h, .1, 60);
+      camera.position.set(0, 9, 9);
+      cameraRef.current = camera;
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.set(0, 0, 0); controls.minDistance = 5; controls.maxDistance = 18;
+      controls.minPolarAngle = .2; controls.maxPolarAngle = Math.PI / 2.1;
+      controls.enableDamping = true; controls.dampingFactor = .08; controls.enablePan = false;
+      controlsRef.current = controls;
+
+      // lighting
+      const key = new THREE.DirectionalLight(0xfff3e0, 2.2);
+      key.position.set(5, 10, 6); key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      key.shadow.camera.near = .5; key.shadow.camera.far = 30;
+      key.shadow.camera.left = -8; key.shadow.camera.right = 8;
+      key.shadow.camera.top = 8; key.shadow.camera.bottom = -8;
+      key.shadow.bias = -.001;
+      scene.add(key);
+      const fill = new THREE.DirectionalLight(0xd0e8ff, .5);
+      fill.position.set(-4, 6, -3); scene.add(fill);
+      scene.add(new THREE.AmbientLight(0x403020, .8));
+      const rim = new THREE.PointLight(0xc9a84c, .6, 20);
+      rim.position.set(-3, 1, -5); scene.add(rim);
+
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
+      pmrem.dispose();
+
+      // physics
+      const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18, 0) });
+      world.broadphase = new CANNON.SAPBroadphase(world);
+      (world.solver as any).iterations = 10;
+      worldRef.current = world;
+      const gnd = new CANNON.Body({ type: CANNON.Body.STATIC, shape: new CANNON.Plane() });
+      gnd.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+      gnd.position.set(0, .05, 0);
+      world.addBody(gnd);
+
+      // board geometry
+      const baseMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(9.2, .35, 9.2),
+        new THREE.MeshStandardMaterial({ color: 0x1a1008, roughness: .6, metalness: .1 }),
+      );
+      baseMesh.position.y = -.225; baseMesh.receiveShadow = true; scene.add(baseMesh);
+
+      const borderMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(9.4, .06, 9.4),
+        new THREE.MeshStandardMaterial({ color: 0xc9a84c, roughness: .3, metalness: .4 }),
+      );
+      borderMesh.position.y = -.02; scene.add(borderMesh);
+
+      squaresRef.current = [];
+      for (let sy = 0; sy < 8; sy++) {
+        for (let sx = 0; sx < 8; sx++) {
+          const dark = (sx + sy) % 2 === 1;
+          const sq = new THREE.Mesh(
+            new THREE.BoxGeometry(1.0, .08, 1.0),
+            new THREE.MeshStandardMaterial({
+              color: dark ? 0x3b2a1a : 0xe8d5b0,
+              roughness: dark ? .70 : .45, metalness: 0,
+            }),
+          );
+          sq.position.set(sx - 3.5, .04, sy - 3.5);
+          sq.receiveShadow = true;
+          scene.add(sq);
+          squaresRef.current.push({ mesh: sq, pos: { x: sx, y: sy } });
+        }
       }
 
-      // Sync physics bodies → Three.js meshes (only while piece is still airborne)
-      pieceMeshesRef.current.forEach(({ group, body, position }) => {
-        if (!body) return;
-        const restY = 0.10;
-        if (body.position.y <= restY + 0.02 && body.velocity.y > -0.5) {
-          // settled — snap to grid and detach physics
-          group.position.set(position.x - 3.5, restY, position.y - 3.5);
-          group.rotation.set(0, 0, 0);
-          world.removeBody(body);
-          // mutate in place so the ref sees the change
-          (({ group: _g, body: _b, position: _p }) => {
-            pieceMeshesRef.current.forEach(p => {
-              if (p.body === body) p.body = null;
-            });
-          })({} as any);
-        } else {
-          group.position.copy(body.position as unknown as THREE.Vector3);
-          group.quaternion.copy(body.quaternion as unknown as THREE.Quaternion);
+      readyRef.current = true;
+      spawnPieces(gsRef.current, true);
+
+      // ---- pointer handling ----
+      // Use a board-level plane so piece meshes never block clicks
+      const boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -.08);
+      const hitPt      = new THREE.Vector3();
+      const raycaster  = new THREE.Raycaster();
+      let dragDist = 0, pdx = 0, pdy = 0;
+
+      const onPD = (e: PointerEvent) => { pdx = e.clientX; pdy = e.clientY; dragDist = 0; };
+      const onPM = (e: PointerEvent) => {
+        dragDist = Math.hypot(e.clientX - pdx, e.clientY - pdy);
+      };
+      const onPU = (e: PointerEvent) => {
+        if (dragDist > 6) return; // was a drag, not a click
+        const rect = canvas.getBoundingClientRect();
+        const nx = ((e.clientX - rect.left) / rect.width)  *  2 - 1;
+        const ny = ((e.clientY - rect.top)  / rect.height) * -2 + 1;
+        raycaster.setFromCamera(new THREE.Vector2(nx, ny), camera);
+
+        // Try to hit a square mesh directly first
+        const hits = raycaster.intersectObjects(squaresRef.current.map(s => s.mesh), false);
+        if (hits.length > 0) {
+          const sq = squaresRef.current.find(s => s.mesh === hits[0].object);
+          if (sq) { clickRef.current(sq.pos); return; }
         }
+
+        // Fallback: intersect the board plane (works when pieces occlude squares)
+        if (raycaster.ray.intersectPlane(boardPlane, hitPt)) {
+          const sx = Math.round(hitPt.x + 3.5);
+          const sy = Math.round(hitPt.z + 3.5);
+          if (sx >= 0 && sx < 8 && sy >= 0 && sy < 8) {
+            clickRef.current({ x: sx, y: sy });
+          }
+        }
+      };
+
+      canvas.addEventListener('pointerdown', onPD);
+      canvas.addEventListener('pointermove', onPM);
+      canvas.addEventListener('pointerup',   onPU);
+
+      // resize
+      const ro = new ResizeObserver(() => {
+        const rw = canvas.clientWidth, rh = canvas.clientHeight;
+        if (!rw || !rh) return;
+        camera.aspect = rw / rh; camera.updateProjectionMatrix();
+        renderer.setSize(rw, rh, false);
       });
+      ro.observe(canvas);
 
-      renderer.render(scene, camera);
-    };
-    animate();
+      // render loop
+      const clock = new THREE.Clock();
+      let acc = 0;
+      const STEP = 1 / 60;
 
-    return () => {
-      disposed = true;
-      boardReadyRef.current = false;
-      cancelAnimationFrame(rafRef.current);
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('resize', onResize);
-      controls.dispose();
-      renderer.dispose();
-      rendererRef.current = null;
-      sceneRef.current = null;
+      const loop = () => {
+        if (disposed) return;
+        rafRef.current = requestAnimationFrame(loop);
+        controls.update();
+        acc += clock.getDelta();
+        while (acc >= STEP) { world.step(STEP); acc -= STEP; }
+
+        for (const e of piecesRef.current) {
+          if (!e.body) continue;
+          if (e.body.position.y <= .12 && Math.abs(e.body.velocity.y) < 1.0) {
+            e.group.position.set(e.pos.x - 3.5, .10, e.pos.y - 3.5);
+            e.group.rotation.set(0, 0, 0);
+            world.removeBody(e.body); e.body = null;
+          } else {
+            const p = e.body.position, q = e.body.quaternion;
+            e.group.position.set(p.x, p.y, p.z);
+            e.group.quaternion.set(q.x, q.y, q.z, q.w);
+          }
+        }
+
+        renderer.render(scene, camera);
+      };
+      loop();
+
+      cleanup = () => {
+        disposed = true; readyRef.current = false;
+        cancelAnimationFrame(rafRef.current);
+        canvas.removeEventListener('pointerdown', onPD);
+        canvas.removeEventListener('pointermove', onPM);
+        canvas.removeEventListener('pointerup',   onPU);
+        ro.disconnect();
+        controls.dispose(); renderer.dispose();
+        rendererRef.current = null; sceneRef.current = null;
+      };
     };
+
+    rafInit = requestAnimationFrame(boot);
+    return () => { disposed = true; cancelAnimationFrame(rafInit); cleanup(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keep piece/highlight meshes in sync when React state updates
-  // (only needed when the board is already built and a non-physics move happens)
   useEffect(() => {
-    if (!boardReadyRef.current) return;
-    refreshSquareColors(selectedSquare, validMoves);
-  }, [selectedSquare, validMoves, refreshSquareColors]);
+    if (readyRef.current) refreshColors(selSq, vm);
+  }, [selSq, vm, refreshColors]);
 
-  // -------------------------------------------------------------------------
-  // Controls exposed to UI
-  // -------------------------------------------------------------------------
+  // ---- public API ----
   const handleNewGame = useCallback(() => {
     const fresh = createInitialState();
-    gameStateRef.current = fresh;
-    selectedSquareRef.current = null;
-    validMovesRef.current = [];
-    isThinkingRef.current = false;
-    moveHistoryRef.current = [];
-    clearHighlights();
-    refreshSquareColors(null, []);
+    gsRef.current = fresh; selRef.current = null; vmRef.current = [];
+    aiRef.current = false; histRef.current = [];
+    clearHL(); refreshColors(null, []);
     syncUI(fresh, [], false, 'Your turn');
-    // Respawn with drop animation
     spawnPieces(fresh, true);
-  }, [syncUI, clearHighlights, refreshSquareColors, spawnPieces]);
+  }, [syncUI, clearHL, refreshColors, spawnPieces]);
 
   const handleUndo = useCallback(() => {
-    if (gameStateRef.current.moveHistory.length < 2 || isThinkingRef.current) return;
-    const newMoveHistory = gameStateRef.current.moveHistory.slice(0, -2);
+    if (gsRef.current.moveHistory.length < 2 || aiRef.current) return;
+    const prev = gsRef.current.moveHistory.slice(0, -2);
     let state = createInitialState();
-    for (const move of newMoveHistory) state = applyMoveToState(state, move);
-    const historyStrings = newMoveHistory.map(
-      m => `${toAlgebraic(m.from)}${toAlgebraic(m.to)}`,
-    );
-    gameStateRef.current = state;
-    selectedSquareRef.current = null;
-    validMovesRef.current = [];
-    moveHistoryRef.current = historyStrings;
-    clearHighlights();
-    refreshSquareColors(null, []);
-    syncUI(state, historyStrings, false, 'Your turn');
+    for (const m of prev) state = applyMoveToState(state, m);
+    const hs = prev.map(m => `${toAlgebraic(m.from)}${toAlgebraic(m.to)}`);
+    gsRef.current = state; selRef.current = null; vmRef.current = [];
+    histRef.current = hs;
+    clearHL(); refreshColors(null, []);
+    syncUI(state, hs, false, 'Your turn');
     spawnPieces(state, false);
-  }, [syncUI, clearHighlights, refreshSquareColors, spawnPieces]);
+  }, [syncUI, clearHL, refreshColors, spawnPieces]);
 
-  return {
-    canvasRef,
-    gameStatus,
-    isThinking,
-    moveHistory,
-    gameState,
-    handleNewGame,
-    handleUndo,
-  };
+  return { canvasRef, gameStatus: status, isThinking, moveHistory: history, gameState, handleNewGame, handleUndo };
 }

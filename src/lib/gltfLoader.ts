@@ -14,7 +14,7 @@ const PIECE_CODES: Record<string, string> = {
   king: 'K',
 };
 
-const TARGET_KING_HEIGHT = 0.9;
+const TARGET_KING_HEIGHT = 1.4;
 const MAX_FOOTPRINT = 0.95;
 const SQUARE_SIZE = 1.0;
 

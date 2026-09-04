@@ -11,6 +11,7 @@ import {
   applyMoveToState, isInCheck, isCheckmate, isStalemate, toAlgebraic,
 } from '@/lib/engine';
 import { getBestMoveAsync } from '@/lib/aiWorkerClient';
+import { preloadPieceModels } from '@/lib/gltfLoader';
 
 // ---------------------------------------------------------------------------
 // Lathe profiles — classic Staunton-style silhouettes
@@ -216,6 +217,7 @@ export default function useChess3D() {
   const piecesRef      = useRef<PieceEntry[]>([]);
   const hlRef          = useRef<THREE.Mesh[]>([]);
   const readyRef       = useRef(false);
+  const loadedModelsRef = useRef<Map<string, THREE.Group>>(new Map());
 
   // Game state — all in refs so Three.js callbacks always see current values
   const gsRef   = useRef<GameState>(createInitialState());
@@ -299,8 +301,21 @@ export default function useChess3D() {
       for (let x = 0; x < 8; x++) {
         const piece = gs.board[x][y];
         if (!piece) continue;
-        const group = makePieceMesh(piece.type, piece.side);
         const wx = x - 3.5, wz = 3.5 - y;
+        const model = loadedModelsRef.current.get(`${piece.type}_${piece.side}`);
+        const group = model
+          ? model.clone(true)
+          : makePieceMesh(piece.type, piece.side);
+
+        if (!model) {
+          const mat = makeMat(piece.side);
+          group.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              (child as THREE.Mesh).material = mat;
+            }
+          });
+        }
+
         if (physics && w && typeof w.addBody === 'function') {
           const dh = 1.8 + Math.random() * 1.4;
           const bd = new CANNON.Body({
@@ -523,6 +538,11 @@ export default function useChess3D() {
 
       readyRef.current = true;
       spawnPieces(gsRef.current, true);
+
+      preloadPieceModels(['pawn', 'rook', 'knight', 'bishop', 'queen', 'king']).then((models) => {
+        loadedModelsRef.current = models;
+        if (readyRef.current) spawnPieces(gsRef.current, true);
+      });
 
       // ---- pointer handling ----
       // Use a board-level plane so piece meshes never block clicks

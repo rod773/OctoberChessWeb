@@ -181,10 +181,9 @@ export default function useChess3D() {
 
   // ---- piece mesh management ----
   const clearPieces = useCallback(() => {
-    const w = worldRef.current;
     for (const { group, body } of piecesRef.current) {
       sceneRef.current?.remove(group);
-      if (body && w) w.removeBody(body);
+      if (body && worldRef.current) worldRef.current.removeBody(body);
     }
     piecesRef.current = [];
   }, []);
@@ -223,18 +222,17 @@ export default function useChess3D() {
 
   // ---- move a single piece on the board ----
   const moveMesh = useCallback((from: Position, to: Position) => {
-    const w = worldRef.current;
     // remove captured piece if any
     const cap = piecesRef.current.find(p => p.pos.x === to.x && p.pos.y === to.y);
     if (cap) {
       sceneRef.current?.remove(cap.group);
-      if (cap.body && w) w.removeBody(cap.body);
+      if (cap.body && worldRef.current) worldRef.current.removeBody(cap.body);
       piecesRef.current = piecesRef.current.filter(p => p !== cap);
     }
     // move source piece
     const src = piecesRef.current.find(p => p.pos.x === from.x && p.pos.y === from.y);
     if (src) {
-      if (src.body && w) { w.removeBody(src.body); src.body = null; }
+      if (src.body && worldRef.current) { worldRef.current.removeBody(src.body); src.body = null; }
       src.pos = { x: to.x, y: to.y };
       src.group.position.set(to.x - 3.5, .10, to.y - 3.5);
       src.group.rotation.set(0, 0, 0);

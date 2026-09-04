@@ -32,7 +32,7 @@ export default function Home() {
       </motion.div>
 
       <footer className="text-center py-3 text-[#5a4a2a] text-xs">
-        <p>Inspired by OctoberChess &middot; Babylon.js</p>
+        <p>Inspired by OctoberChess &middot; Three.js</p>
       </footer>
     </div>
   );

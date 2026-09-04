@@ -124,7 +124,7 @@ export default function ChessScene3D() {
             </li>
             <li className="flex items-center gap-2">
               <span className="text-[#c9a84c] text-[10px]">&#x21C4;</span>
-              Drag to rotate the board
+              Drag to orbit the board
             </li>
             <li className="flex items-center gap-2">
               <span className="text-[#c9a84c] text-[10px]">&#x2195;</span>

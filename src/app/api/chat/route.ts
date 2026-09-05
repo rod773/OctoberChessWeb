@@ -12,78 +12,37 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { messages } = await req.json();
+  try {
+    const { messages } = await req.json();
 
-  const response = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${NVIDIA_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: NVIDIA_MODEL,
-      messages,
-      max_tokens: 1024,
-      temperature: 0.7,
-      stream: true,
-    }),
-  });
+    const response = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${NVIDIA_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: NVIDIA_MODEL,
+        messages,
+        max_tokens: 1024,
+        temperature: 0.7,
+        stream: false,
+      }),
+    });
 
-  if (!response.ok) {
-    const err = await response.text();
-    return NextResponse.json({ error: err }, { status: response.status });
+    if (!response.ok) {
+      const err = await response.text();
+      return NextResponse.json({ error: `NVIDIA API error: ${err}` }, { status: response.status });
+    }
+
+    const data = await response.json();
+    const content = data.choices?.[0]?.message?.content || '';
+
+    return NextResponse.json({ content });
+  } catch (err) {
+    return NextResponse.json(
+      { error: `Server error: ${err instanceof Error ? err.message : 'Unknown'}` },
+      { status: 500 }
+    );
   }
-
-  const reader = response.body?.getReader();
-  const encoder = new TextEncoder();
-
-  const stream = new ReadableStream({
-    async start(controller) {
-      if (!reader) { controller.close(); return; }
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() || '';
-
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed || !trimmed.startsWith('data:')) continue;
-            const data = trimmed.slice(5).trim();
-            if (data === '[DONE]') {
-              controller.enqueue(encoder.encode('data: [DONE]\n\n'));
-              continue;
-            }
-            try {
-              const parsed = JSON.parse(data);
-              const content = parsed.choices?.[0]?.delta?.content;
-              if (content) {
-                controller.enqueue(
-                  encoder.encode(`data: ${JSON.stringify({ content })}\n\n`)
-                );
-              }
-            } catch { /* skip malformed chunks */ }
-          }
-        }
-      } catch (err) {
-        controller.error(err);
-      } finally {
-        controller.close();
-      }
-    },
-  });
-
-  return new Response(stream, {
-    headers: {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
-    },
-  });
 }

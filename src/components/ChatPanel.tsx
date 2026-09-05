@@ -2,8 +2,8 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MessageSquare, Send, Bot, User, Loader2 } from 'lucide-react';
-import type { GameState, Side } from '@/lib/chess';
+import { Plus, Send, Loader2 } from 'lucide-react';
+import type { GameState } from '@/lib/chess';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -64,26 +64,33 @@ Board (uppercase = white, lowercase = black):
 ${board}`;
 }
 
+const SUGGESTIONS = [
+  'What is the best move?',
+  'Analyze this position',
+  'What threats exist?',
+  'Suggest a strategy',
+];
+
 export default function ChatPanel({ gameState }: { gameState: GameState }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, []);
 
   useEffect(() => { scrollToBottom(); }, [messages, scrollToBottom]);
-  useEffect(() => { if (isOpen) inputRef.current?.focus(); }, [isOpen]);
+  useEffect(() => { if (isOpen) textareaRef.current?.focus(); }, [isOpen]);
 
-  const sendMessage = async () => {
-    const text = input.trim();
-    if (!text || isLoading) return;
+  const sendMessage = async (text?: string) => {
+    const msg = (text || input).trim();
+    if (!msg || isLoading) return;
 
-    const userMsg: ChatMessage = { role: 'user', content: text };
+    const userMsg: ChatMessage = { role: 'user', content: msg };
     setMessages(prev => [...prev, userMsg]);
     setInput('');
     setIsLoading(true);
@@ -92,7 +99,7 @@ export default function ChatPanel({ gameState }: { gameState: GameState }) {
     const apiMessages = [
       systemMsg,
       ...messages.map(m => ({ role: m.role as 'user' | 'assistant', content: m.content })),
-      { role: 'user' as const, content: text },
+      { role: 'user' as const, content: msg },
     ];
 
     try {
@@ -102,59 +109,24 @@ export default function ChatPanel({ gameState }: { gameState: GameState }) {
         body: JSON.stringify({ messages: apiMessages }),
       });
 
+      const data = await res.json();
+
       if (!res.ok) {
-        const err = await res.json();
-        setMessages(prev => [...prev, { role: 'assistant', content: `Error: ${err.error || 'API request failed'}` }]);
-        setIsLoading(false);
-        return;
-      }
-
-      const reader = res.body?.getReader();
-      if (!reader) { setIsLoading(false); return; }
-
-      const decoder = new TextDecoder();
-      let assistantContent = '';
-      let buffer = '';
-
-      setMessages(prev => [...prev, { role: 'assistant', content: '' }]);
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || !trimmed.startsWith('data:')) continue;
-          const data = trimmed.slice(5).trim();
-          if (data === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(data);
-            if (parsed.content) {
-              assistantContent += parsed.content;
-              setMessages(prev => {
-                const updated = [...prev];
-                updated[updated.length - 1] = { role: 'assistant', content: assistantContent };
-                return updated;
-              });
-            }
-          } catch { /* skip */ }
-        }
+        setMessages(prev => [...prev, { role: 'assistant', content: `Error: ${data.error || 'API request failed'}` }]);
+      } else {
+        setMessages(prev => [...prev, { role: 'assistant', content: data.content || 'No response' }]);
       }
     } catch (err) {
-      setMessages(prev => {
-        const updated = [...prev];
-        updated[updated.length - 1] = {
-          role: 'assistant',
-          content: `Error: ${err instanceof Error ? err.message : 'Connection failed'}`,
-        };
-        return updated;
-      });
+      setMessages(prev => [...prev, { role: 'assistant', content: `Error: ${err instanceof Error ? err.message : 'Connection failed'}` }]);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
     }
   };
 
@@ -165,13 +137,17 @@ export default function ChatPanel({ gameState }: { gameState: GameState }) {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, delay: 0.6 }}
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between bg-[#111110] hover:bg-[#1a1812] rounded-xl px-4 py-3 border border-[#1f1c15] transition-colors"
+        className="w-full flex items-center justify-between bg-[#1a1625] hover:bg-[#221e30] rounded-xl px-5 py-4 border border-[#2d2640] transition-colors"
       >
-        <span className="flex items-center gap-2 text-[#c9a84c] font-semibold text-sm uppercase tracking-wider">
-          <MessageSquare size={14} />
-          Chess AI Chat
-        </span>
-        <span className="text-[#5a4a2a] text-xs">
+        <div className="flex items-center gap-4">
+          <h3 className="text-white font-semibold text-lg">AI Chat</h3>
+          <div className="w-px h-8 bg-[#2d2640]" />
+          <p className="text-[#8b83a0] text-xs text-left hidden sm:block">
+            AI Chat is an AI chatbot that writes text.<br />
+            You can use it to analyze moves, suggest strategies, or explain positions.
+          </p>
+        </div>
+        <span className="text-[#8b83a0] text-sm">
           {isOpen ? '▼' : '▶'}
         </span>
       </motion.button>
@@ -185,66 +161,92 @@ export default function ChatPanel({ gameState }: { gameState: GameState }) {
             transition={{ duration: 0.3 }}
             className="overflow-hidden"
           >
-            <div className="bg-[#111110] border border-t-0 border-[#1f1c15] rounded-b-xl">
-              <div className="h-64 overflow-y-auto p-3 space-y-3">
-                {messages.length === 0 && (
-                  <div className="flex flex-col items-center justify-center h-full text-[#5a4a2a] text-xs space-y-2">
-                    <Bot size={24} className="text-[#3a3220]" />
-                    <p>Ask about the game position,</p>
-                    <p>suggested moves, or threats.</p>
+            <div className="bg-[#1a1625] border border-t-0 border-[#2d2640] rounded-b-xl">
+              {messages.length === 0 && (
+                <div className="px-5 pt-4 pb-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    {SUGGESTIONS.map((s, i) => (
+                      <motion.button
+                        key={i}
+                        initial={{ opacity: 0, y: 5 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: 0.1 + i * 0.05 }}
+                        onClick={() => sendMessage(s)}
+                        className="text-left px-3 py-2.5 rounded-lg bg-[#221e30] hover:bg-[#2d2640] text-[#a89cb8] text-xs border border-[#2d2640] hover:border-[#3d3650] transition-colors"
+                      >
+                        {s}
+                      </motion.button>
+                    ))}
                   </div>
-                )}
-                {messages.map((msg, i) => (
-                  <div key={i} className={`flex gap-2 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                    {msg.role === 'assistant' && (
-                      <div className="w-6 h-6 rounded-full bg-[#1a1812] border border-[#2a2215] flex items-center justify-center flex-shrink-0 mt-0.5">
-                        <Bot size={12} className="text-[#c9a84c]" />
-                      </div>
-                    )}
-                    <div
-                      className={`max-w-[80%] rounded-lg px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
-                        msg.role === 'user'
-                          ? 'bg-[#c9a84c]/15 text-[#d4b35c] border border-[#c9a84c]/20'
-                          : 'bg-[#0e0d0a] text-[#a09070] border border-[#1a1812]'
-                      }`}
-                    >
-                      {msg.content || (isLoading && i === messages.length - 1 ? (
-                        <span className="inline-flex items-center gap-1 text-[#5a4a2a]">
-                          <Loader2 size={12} className="animate-spin" /> Thinking...
-                        </span>
-                      ) : '')}
-                    </div>
-                    {msg.role === 'user' && (
-                      <div className="w-6 h-6 rounded-full bg-[#c9a84c]/20 border border-[#c9a84c]/30 flex items-center justify-center flex-shrink-0 mt-0.5">
-                        <User size={12} className="text-[#c9a84c]" />
-                      </div>
-                    )}
-                  </div>
-                ))}
-                <div ref={messagesEndRef} />
-              </div>
+                </div>
+              )}
 
-              <div className="p-3 border-t border-[#1a1812]">
-                <div className="flex gap-2">
-                  <input
-                    ref={inputRef}
-                    type="text"
-                    value={input}
-                    onChange={e => setInput(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && sendMessage()}
-                    placeholder="Ask about the game..."
-                    disabled={isLoading}
-                    className="flex-1 bg-[#0e0d0a] border border-[#1a1812] rounded-lg px-3 py-2 text-xs text-[#c9a84c] placeholder-[#3a3220] focus:outline-none focus:border-[#c9a84c]/30 disabled:opacity-50"
-                  />
-                  <motion.button
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={sendMessage}
-                    disabled={!input.trim() || isLoading}
-                    className="bg-[#c9a84c] hover:bg-[#d4b35c] text-[#0a0a0a] rounded-lg px-3 py-2 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <Send size={14} />
-                  </motion.button>
+              {messages.length > 0 && (
+                <div className="h-72 overflow-y-auto px-5 py-4 space-y-4">
+                  {messages.map((msg, i) => (
+                    <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                      <div
+                        className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                          msg.role === 'user'
+                            ? 'bg-[#6c5ce7] text-white'
+                            : 'bg-[#221e30] text-[#c8c0d8] border border-[#2d2640]'
+                        }`}
+                      >
+                        {msg.content}
+                      </div>
+                    </div>
+                  ))}
+                  {isLoading && (
+                    <div className="flex justify-start">
+                      <div className="bg-[#221e30] border border-[#2d2640] rounded-2xl px-4 py-3 flex items-center gap-2">
+                        <Loader2 size={14} className="animate-spin text-[#6c5ce7]" />
+                        <span className="text-[#8b83a0] text-xs">Thinking...</span>
+                      </div>
+                    </div>
+                  )}
+                  <div ref={messagesEndRef} />
+                </div>
+              )}
+
+              <div className="p-3 mx-3 mb-3 bg-[#2a2a2a] rounded-2xl border border-[#3a3a3a]">
+                <textarea
+                  ref={textareaRef}
+                  value={input}
+                  onChange={e => setInput(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Escriba su mensaje..."
+                  rows={1}
+                  disabled={isLoading}
+                  className="w-full bg-transparent text-white text-sm placeholder-[#7a7a7a] focus:outline-none resize-none disabled:opacity-50 min-h-[40px] max-h-[120px]"
+                  style={{ height: 'auto', overflow: 'hidden' }}
+                  onInput={(e) => {
+                    const target = e.target as HTMLTextAreaElement;
+                    target.style.height = 'auto';
+                    target.style.height = Math.min(target.scrollHeight, 120) + 'px';
+                  }}
+                />
+                <div className="flex items-center justify-between mt-1">
+                  <button className="text-[#7a7a7a] hover:text-white transition-colors p-1">
+                    <Plus size={20} />
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button className="text-[#7a7a7a] hover:text-white transition-colors p-1">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                        <line x1="12" x2="12" y1="19" y2="22" />
+                      </svg>
+                    </button>
+                    <motion.button
+                      whileHover={{ scale: 1.1 }}
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => sendMessage()}
+                      disabled={!input.trim() || isLoading}
+                      className="bg-[#25D366] hover:bg-[#20bd5a] text-white rounded-full p-2 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    >
+                      <Send size={18} />
+                    </motion.button>
+                  </div>
                 </div>
               </div>
             </div>

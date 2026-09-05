@@ -269,7 +269,7 @@ export default function useChess3D() {
   // ---- square colours ----
   const refreshColors = useCallback((sel: Position | null, highs: Position[]) => {
     for (const { mesh, pos: p } of squaresRef.current) {
-      const dark = (p.x + p.y) % 2 === 1;
+      const dark = (p.x + p.y) % 2 === 0;
       const isSel = sel && sel.x === p.x && sel.y === p.y;
       const isHL  = highs.some(h => h.x === p.x && h.y === p.y);
       const mat   = mesh.material as THREE.MeshStandardMaterial;
@@ -341,7 +341,7 @@ export default function useChess3D() {
   }, [clearPieces]);
 
   // ---- move a single piece on the board ----
-  const moveMesh = useCallback((from: Position, to: Position) => {
+  const moveMesh = useCallback((from: Position, to: Position, castling?: 'kingside' | 'queenside') => {
     // remove captured piece if any
     const cap = piecesRef.current.find(p => p.pos.x === to.x && p.pos.y === to.y);
     if (cap) {
@@ -357,6 +357,19 @@ export default function useChess3D() {
       src.group.position.set(to.x - 3.5, 0.08, 3.5 - to.y);
       src.group.rotation.copy(src.group.userData.baseRotation || new THREE.Euler());
     }
+    // move rook for castling
+    if (castling) {
+      const baseRow = from.y;
+      const rookFromX = castling === 'kingside' ? 7 : 0;
+      const rookToX   = castling === 'kingside' ? 5 : 3;
+      const rook = piecesRef.current.find(p => p.pos.x === rookFromX && p.pos.y === baseRow);
+      if (rook) {
+        try { if (rook.body && worldRef.current) { worldRef.current.removeBody(rook.body); rook.body = null; } } catch (_) {}
+        rook.pos = { x: rookToX, y: baseRow };
+        rook.group.position.set(rookToX - 3.5, 0.08, 3.5 - baseRow);
+        rook.group.rotation.copy(rook.group.userData.baseRotation || new THREE.Euler());
+      }
+    }
   }, []);
 
   // ---- AI ----
@@ -368,7 +381,7 @@ export default function useChess3D() {
       const next = applyMoveToState(gs, aiMove);
       const str  = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
       const nh   = [...hist, str];
-      moveMesh(aiMove.from, aiMove.to);
+      moveMesh(aiMove.from, aiMove.to, aiMove.castling);
       gsRef.current   = next;
       histRef.current = nh;
       aiRef.current   = false;
@@ -389,7 +402,7 @@ export default function useChess3D() {
     const next    = applyMoveToState(gs, move);
     const str     = `${toAlgebraic(move.from)}${toAlgebraic(move.to)}`;
     const nh      = [...histRef.current, str];
-    moveMesh(move.from, move.to);
+    moveMesh(move.from, move.to, move.castling);
     gsRef.current      = next;
     selRef.current     = null;
     vmRef.current      = [];
@@ -522,7 +535,7 @@ export default function useChess3D() {
       squaresRef.current = [];
       for (let sy = 0; sy < 8; sy++) {
         for (let sx = 0; sx < 8; sx++) {
-          const dark = (sx + sy) % 2 === 1;
+          const dark = (sx + sy) % 2 === 0;
           const sq = new THREE.Mesh(
             new THREE.BoxGeometry(1.0, .08, 1.0),
             new THREE.MeshStandardMaterial({

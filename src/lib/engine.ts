@@ -257,7 +257,7 @@ function getKingMoves(board: (Piece | null)[][], pos: Position, side: Side, cast
   }
 
   const baseRow = side === 'white' ? 0 : 7;
-  if (pos.x === 4 && pos.y === baseRow && !getPiece(board, pos)) {
+  if (pos.x === 4 && pos.y === baseRow) {
     const isKingside = side === 'white' ? castlingRights.whiteKingside : castlingRights.blackKingside;
     const isQueenside = side === 'white' ? castlingRights.whiteQueenside : castlingRights.blackQueenside;
 

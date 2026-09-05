@@ -54,7 +54,7 @@ export default function ChessScene() {
               </span>
               {[0, 1, 2, 3, 4, 5, 6, 7].map(col => {
                 const piece = gameState.board[col][row];
-                const isDark = (col + row) % 2 === 1;
+                const isDark = (col + row) % 2 === 0;
                 const selected = isSelected(col, row);
                 const valid = isValidMove(col, row);
 

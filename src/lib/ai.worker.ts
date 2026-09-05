@@ -1,0 +1,411 @@
+import { GameState, Position, Move, Piece, Side, PieceType } from './chess';
+
+const PIECE_VALUES: Record<PieceType, number> = {
+  pawn: 100, knight: 320, bishop: 330, rook: 500, queen: 900, king: 20000,
+};
+
+const PAWN_TABLE = [
+  [0,0,0,0,0,0,0,0],[50,50,50,50,50,50,50,50],[10,10,20,30,30,20,10,10],
+  [5,5,10,25,25,10,5,5],[0,0,0,20,20,0,0,0],[5,-5,-10,0,0,-10,-5,5],
+  [5,10,10,-20,-20,10,10,5],[0,0,0,0,0,0,0,0],
+];
+const KNIGHT_TABLE = [
+  [-50,-40,-30,-30,-30,-30,-40,-50],[-40,-20,0,0,0,0,-20,-40],
+  [-30,0,10,15,15,10,0,-30],[-30,5,15,20,20,15,5,-30],
+  [-30,0,15,20,20,15,0,-30],[-30,5,10,15,15,10,5,-30],
+  [-40,-20,0,5,5,0,-20,-40],[-50,-40,-30,-30,-30,-30,-40,-50],
+];
+const BISHOP_TABLE = [
+  [-20,-10,-10,-10,-10,-10,-10,-20],[-10,0,0,0,0,0,0,-10],
+  [-10,0,10,10,10,10,0,-10],[-10,5,5,10,10,5,5,-10],
+  [-10,0,10,10,10,10,0,-10],[-10,10,10,10,10,10,10,-10],
+  [-10,5,0,0,0,0,5,-10],[-20,-10,-10,-10,-10,-10,-10,-20],
+];
+const ROOK_TABLE = [
+  [0,0,0,0,0,0,0,0],[5,10,10,10,10,10,10,5],[-5,0,0,0,0,0,0,-5],
+  [-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],
+  [-5,0,0,0,0,0,0,-5],[0,0,0,5,5,0,0,0],
+];
+const QUEEN_TABLE = [
+  [-20,-10,-10,-5,-5,-10,-10,-20],[-10,0,0,0,0,0,0,-10],
+  [-10,0,5,5,5,5,0,-10],[-5,0,5,5,5,5,0,-5],
+  [0,0,5,5,5,5,0,-5],[-10,5,5,5,5,5,0,-10],
+  [-10,0,5,0,0,0,0,-10],[-20,-10,-10,-5,-5,-10,-10,-20],
+];
+const KING_MIDDLE_TABLE = [
+  [-30,-40,-40,-50,-50,-40,-40,-30],[-30,-40,-40,-50,-50,-40,-40,-30],
+  [-30,-40,-40,-50,-50,-40,-40,-30],[-30,-40,-40,-50,-50,-40,-40,-30],
+  [-20,-30,-30,-40,-40,-30,-30,-20],[-10,-20,-20,-20,-20,-20,-20,-10],
+  [20,20,0,0,0,0,20,20],[20,30,10,0,0,10,30,20],
+];
+
+function getPieceSquareValue(type: PieceType, x: number, y: number, side: Side): number {
+  const table = (() => {
+    switch (type) {
+      case 'pawn': return PAWN_TABLE;
+      case 'knight': return KNIGHT_TABLE;
+      case 'bishop': return BISHOP_TABLE;
+      case 'rook': return ROOK_TABLE;
+      case 'queen': return QUEEN_TABLE;
+      case 'king': return KING_MIDDLE_TABLE;
+    }
+  })();
+  const row = side === 'white' ? 7 - y : y;
+  return table![row][x];
+}
+
+function countMaterial(state: GameState, side: Side): number {
+  let score = 0;
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const piece = state.board[x][y];
+      if (piece && piece.side === side) {
+        score += PIECE_VALUES[piece.type] + getPieceSquareValue(piece.type, x, y, piece.side);
+      }
+    }
+  }
+  return score;
+}
+
+function evaluate(state: GameState, aiSide: Side): number {
+  return countMaterial(state, aiSide) - countMaterial(state, opposite(aiSide));
+}
+
+function opposite(side: Side): Side {
+  return side === 'white' ? 'black' : 'white';
+}
+
+function orderMoves(moves: Move[]): Move[] {
+  return moves.sort((a, b) => {
+    let scoreA = 0, scoreB = 0;
+    if (a.captured) scoreA += PIECE_VALUES[a.captured.type];
+    if (b.captured) scoreB += PIECE_VALUES[b.captured.type];
+    if (a.promotion) scoreA += PIECE_VALUES[a.promotion];
+    if (b.promotion) scoreB += PIECE_VALUES[b.promotion];
+    if (a.castling) scoreA += 50;
+    if (b.castling) scoreB += 50;
+    return scoreB - scoreA;
+  });
+}
+
+function minimax(
+  state: GameState, depth: number, alpha: number, beta: number,
+  aiSide: Side, maximizing: boolean
+): number {
+  if (depth === 0) return evaluate(state, aiSide);
+  const currentSide = maximizing ? aiSide : opposite(aiSide);
+  const moves = orderMoves(getAllValidMoves(state, currentSide));
+  if (moves.length === 0) {
+    if (isInCheck(state.board, currentSide)) {
+      return maximizing ? -100000 + (10 - depth) : 100000 - (10 - depth);
+    }
+    return 0;
+  }
+  if (maximizing) {
+    let maxEval = -Infinity;
+    for (const move of moves) {
+      const newState = applyMoveToState(state, move);
+      const eval_ = minimax(newState, depth - 1, alpha, beta, aiSide, false);
+      maxEval = Math.max(maxEval, eval_);
+      alpha = Math.max(alpha, eval_);
+      if (beta <= alpha) break;
+    }
+    return maxEval;
+  } else {
+    let minEval = Infinity;
+    for (const move of moves) {
+      const newState = applyMoveToState(state, move);
+      const eval_ = minimax(newState, depth - 1, alpha, beta, aiSide, true);
+      minEval = Math.min(minEval, eval_);
+      beta = Math.min(beta, eval_);
+      if (beta <= alpha) break;
+    }
+    return minEval;
+  }
+}
+
+function getAllValidMoves(state: GameState, side: Side): Move[] {
+  const moves: Move[] = [];
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const piece = state.board[x][y];
+      if (piece && piece.side === side) {
+        const pieceMoves = getValidMoves(state, { x, y });
+        moves.push(...pieceMoves);
+      }
+    }
+  }
+  return moves;
+}
+
+function getValidMoves(state: GameState, pos: Position): Move[] {
+  const piece = getPiece(state.board, pos);
+  if (!piece || piece.side !== state.turn) return [];
+  const rawMoves = getRawMoves(state.board, pos, piece.side, state.enPassantTarget, state.castlingRights);
+  return rawMoves.filter(move => {
+    const newBoard = applyMove(state.board, move);
+    return !isInCheck(newBoard, piece.side);
+  });
+}
+
+function cloneBoard(board: (Piece | null)[][]): (Piece | null)[][] {
+  return board.map(row => row.map(cell => cell ? { ...cell } : null));
+}
+
+function getPiece(board: (Piece | null)[][], pos: Position): Piece | null {
+  if (pos.x < 0 || pos.x > 7 || pos.y < 0 || pos.y > 7) return null;
+  return board[pos.x][pos.y];
+}
+
+function isInBounds(pos: Position): boolean {
+  return pos.x >= 0 && pos.x <= 7 && pos.y >= 0 && pos.y <= 7;
+}
+
+function findKing(board: (Piece | null)[][], side: Side): Position | null {
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const piece = board[x][y];
+      if (piece && piece.type === 'king' && piece.side === side) return { x, y };
+    }
+  }
+  return null;
+}
+
+function isSquareAttackedBy(board: (Piece | null)[][], pos: Position, attackerSide: Side): boolean {
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const piece = board[x][y];
+      if (piece && piece.side === attackerSide) {
+        const moves = getRawMoves(board, { x, y }, attackerSide, null, {
+          whiteKingside: true, whiteQueenside: true, blackKingside: true, blackQueenside: true
+        });
+        if (moves.some(m => m.to.x === pos.x && m.to.y === pos.y)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isInCheck(board: (Piece | null)[][], side: Side): boolean {
+  const kingPos = findKing(board, side);
+  if (!kingPos) return false;
+  return isSquareAttackedBy(board, kingPos, opposite(side));
+}
+
+function getRawMoves(board: (Piece | null)[][], pos: Position, side: Side, enPassantTarget: Position | null, castlingRights: GameState['castlingRights']): Move[] {
+  const piece = getPiece(board, pos);
+  if (!piece) return [];
+  let moves: Move[] = [];
+  switch (piece.type) {
+    case 'pawn': moves = getPawnMoves(board, pos, piece.side, enPassantTarget); break;
+    case 'knight': moves = getKnightMoves(board, pos, piece.side); break;
+    case 'bishop': moves = getSlidingMoves(board, pos, piece.side, [{x:1,y:1},{x:1,y:-1},{x:-1,y:1},{x:-1,y:-1}]); break;
+    case 'rook': moves = getSlidingMoves(board, pos, piece.side, [{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}]); break;
+    case 'queen': moves = getSlidingMoves(board, pos, piece.side, [{x:1,y:1},{x:1,y:-1},{x:-1,y:1},{x:-1,y:-1},{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}]); break;
+    case 'king': moves = getKingMoves(board, pos, piece.side, castlingRights); break;
+  }
+  return moves;
+}
+
+function getPawnMoves(board: (Piece | null)[][], pos: Position, side: Side, enPassantTarget: Position | null): Move[] {
+  const moves: Move[] = [];
+  const direction = side === 'white' ? 1 : -1;
+  const startRow = side === 'white' ? 1 : 6;
+  const promotionRow = side === 'white' ? 7 : 0;
+  const forward = { x: pos.x, y: pos.y + direction };
+  if (isInBounds(forward) && !getPiece(board, forward)) {
+    if (forward.y === promotionRow) {
+      moves.push({ from: pos, to: forward, promotion: 'queen' });
+      moves.push({ from: pos, to: forward, promotion: 'rook' });
+      moves.push({ from: pos, to: forward, promotion: 'bishop' });
+      moves.push({ from: pos, to: forward, promotion: 'knight' });
+    } else {
+      moves.push({ from: pos, to: forward });
+    }
+    if (pos.y === startRow) {
+      const doubleForward = { x: pos.x, y: pos.y + 2 * direction };
+      if (isInBounds(doubleForward) && !getPiece(board, doubleForward)) {
+        moves.push({ from: pos, to: doubleForward });
+      }
+    }
+  }
+  for (const dx of [-1, 1]) {
+    const capturePos = { x: pos.x + dx, y: pos.y + direction };
+    if (isInBounds(capturePos)) {
+      const target = getPiece(board, capturePos);
+      if (target && target.side !== side) {
+        if (capturePos.y === promotionRow) {
+          moves.push({ from: pos, to: capturePos, captured: target, promotion: 'queen' });
+          moves.push({ from: pos, to: capturePos, captured: target, promotion: 'rook' });
+          moves.push({ from: pos, to: capturePos, captured: target, promotion: 'bishop' });
+          moves.push({ from: pos, to: capturePos, captured: target, promotion: 'knight' });
+        } else {
+          moves.push({ from: pos, to: capturePos, captured: target });
+        }
+      }
+      if (enPassantTarget && capturePos.x === enPassantTarget.x && capturePos.y === enPassantTarget.y) {
+        const capturedPawn = getPiece(board, { x: capturePos.x, y: pos.y });
+        if (capturedPawn && capturedPawn.type === 'pawn' && capturedPawn.side !== side) {
+          moves.push({ from: pos, to: capturePos, captured: capturedPawn, enPassant: true });
+        }
+      }
+    }
+  }
+  return moves;
+}
+
+function getKnightMoves(board: (Piece | null)[][], pos: Position, side: Side): Move[] {
+  const moves: Move[] = [];
+  for (const offset of [{x:1,y:2},{x:2,y:1},{x:2,y:-1},{x:1,y:-2},{x:-1,y:-2},{x:-2,y:-1},{x:-2,y:1},{x:-1,y:2}]) {
+    const newPos = { x: pos.x + offset.x, y: pos.y + offset.y };
+    if (isInBounds(newPos)) {
+      const target = getPiece(board, newPos);
+      if (!target || target.side !== side) {
+        moves.push({ from: pos, to: newPos, captured: target || undefined });
+      }
+    }
+  }
+  return moves;
+}
+
+function getSlidingMoves(board: (Piece | null)[][], pos: Position, side: Side, directions: Position[]): Move[] {
+  const moves: Move[] = [];
+  for (const dir of directions) {
+    let current = { x: pos.x + dir.x, y: pos.y + dir.y };
+    while (isInBounds(current)) {
+      const target = getPiece(board, current);
+      if (!target) {
+        moves.push({ from: pos, to: { ...current } });
+      } else {
+        if (target.side !== side) moves.push({ from: pos, to: { ...current }, captured: target });
+        break;
+      }
+      current = { x: current.x + dir.x, y: current.y + dir.y };
+    }
+  }
+  return moves;
+}
+
+function getKingMoves(board: (Piece | null)[][], pos: Position, side: Side, castlingRights: GameState['castlingRights']): Move[] {
+  const moves: Move[] = [];
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      if (dx === 0 && dy === 0) continue;
+      const newPos = { x: pos.x + dx, y: pos.y + dy };
+      if (isInBounds(newPos)) {
+        const target = getPiece(board, newPos);
+        if (!target || target.side !== side) {
+          moves.push({ from: pos, to: newPos, captured: target || undefined });
+        }
+      }
+    }
+  }
+  const baseRow = side === 'white' ? 0 : 7;
+  if (pos.x === 4 && pos.y === baseRow && !getPiece(board, pos)) {
+    const isKingside = side === 'white' ? castlingRights.whiteKingside : castlingRights.blackKingside;
+    const isQueenside = side === 'white' ? castlingRights.whiteQueenside : castlingRights.blackQueenside;
+    if (isKingside) {
+      const rook = getPiece(board, { x: 7, y: baseRow });
+      if (rook && rook.type === 'rook' && !rook.moved &&
+          !getPiece(board, { x: 5, y: baseRow }) &&
+          !getPiece(board, { x: 6, y: baseRow }) &&
+          !isSquareAttackedBy(board, pos, opposite(side)) &&
+          !isSquareAttackedBy(board, { x: 5, y: baseRow }, opposite(side)) &&
+          !isSquareAttackedBy(board, { x: 6, y: baseRow }, opposite(side))) {
+        moves.push({ from: pos, to: { x: 6, y: baseRow }, castling: 'kingside' });
+      }
+    }
+    if (isQueenside) {
+      const rook = getPiece(board, { x: 0, y: baseRow });
+      if (rook && rook.type === 'rook' && !rook.moved &&
+          !getPiece(board, { x: 3, y: baseRow }) &&
+          !getPiece(board, { x: 2, y: baseRow }) &&
+          !getPiece(board, { x: 1, y: baseRow }) &&
+          !isSquareAttackedBy(board, pos, opposite(side)) &&
+          !isSquareAttackedBy(board, { x: 3, y: baseRow }, opposite(side)) &&
+          !isSquareAttackedBy(board, { x: 2, y: baseRow }, opposite(side))) {
+        moves.push({ from: pos, to: { x: 2, y: baseRow }, castling: 'queenside' });
+      }
+    }
+  }
+  return moves;
+}
+
+function applyMove(board: (Piece | null)[][], move: Move): (Piece | null)[][] {
+  const newBoard = cloneBoard(board);
+  const piece = newBoard[move.from.x][move.from.y];
+  if (!piece) return newBoard;
+  if (move.enPassant) newBoard[move.to.x][move.from.y] = null;
+  if (move.castling) {
+    const baseRow = piece.side === 'white' ? 0 : 7;
+    if (move.castling === 'kingside') {
+      newBoard[5][baseRow] = newBoard[7][baseRow] ? { ...newBoard[7][baseRow]!, moved: true } : null;
+      newBoard[7][baseRow] = null;
+    } else {
+      newBoard[3][baseRow] = newBoard[0][baseRow] ? { ...newBoard[0][baseRow]!, moved: true } : null;
+      newBoard[0][baseRow] = null;
+    }
+  }
+  newBoard[move.to.x][move.to.y] = { ...piece, moved: true };
+  newBoard[move.from.x][move.from.y] = null;
+  if (move.promotion) {
+    newBoard[move.to.x][move.to.y] = { type: move.promotion, side: piece.side, moved: true };
+  }
+  return newBoard;
+}
+
+function applyMoveToState(state: GameState, move: Move): GameState {
+  const newBoard = applyMove(state.board, move);
+  const piece = state.board[move.from.x][move.from.y];
+  let enPassantTarget: Position | null = null;
+  if (piece && piece.type === 'pawn' && Math.abs(move.to.y - move.from.y) === 2) {
+    enPassantTarget = { x: move.from.x, y: (move.from.y + move.to.y) / 2 };
+  }
+  const newCastlingRights = { ...state.castlingRights };
+  if (piece) {
+    if (piece.type === 'king') {
+      if (piece.side === 'white') { newCastlingRights.whiteKingside = false; newCastlingRights.whiteQueenside = false; }
+      else { newCastlingRights.blackKingside = false; newCastlingRights.blackQueenside = false; }
+    }
+    if (piece.type === 'rook') {
+      if (piece.side === 'white') {
+        if (move.from.x === 0 && move.from.y === 0) newCastlingRights.whiteQueenside = false;
+        if (move.from.x === 7 && move.from.y === 0) newCastlingRights.whiteKingside = false;
+      } else {
+        if (move.from.x === 0 && move.from.y === 7) newCastlingRights.blackQueenside = false;
+        if (move.from.x === 7 && move.from.y === 7) newCastlingRights.blackKingside = false;
+      }
+    }
+  }
+  if (move.to.x === 0 && move.to.y === 0) newCastlingRights.whiteQueenside = false;
+  if (move.to.x === 7 && move.to.y === 0) newCastlingRights.whiteKingside = false;
+  if (move.to.x === 0 && move.to.y === 7) newCastlingRights.blackQueenside = false;
+  if (move.to.x === 7 && move.to.y === 7) newCastlingRights.blackKingside = false;
+  return {
+    board: newBoard,
+    turn: opposite(state.turn),
+    moveHistory: [...state.moveHistory, move],
+    castlingRights: newCastlingRights,
+    enPassantTarget,
+  };
+}
+
+self.onmessage = (e: MessageEvent) => {
+  const { state, aiSide, depth } = e.data;
+  const moves = orderMoves(getAllValidMoves(state, aiSide));
+  if (moves.length === 0) {
+    self.postMessage({ move: null });
+    return;
+  }
+  let bestMove: Move | null = null;
+  let bestScore = -Infinity;
+  for (const move of moves) {
+    const newState = applyMoveToState(state, move);
+    const score = minimax(newState, depth - 1, -Infinity, Infinity, aiSide, false);
+    if (score > bestScore) {
+      bestScore = score;
+      bestMove = move;
+    }
+  }
+  self.postMessage({ move: bestMove });
+};

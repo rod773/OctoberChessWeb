@@ -4,6 +4,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { RotateCcw, Plus, Crown, BookOpen, MousePointer2 } from 'lucide-react';
 import useChess3D from './useChess3D';
+import ChatPanel from './ChatPanel';
 
 export default function ChessScene3D() {
   const {
@@ -17,6 +18,7 @@ export default function ChessScene3D() {
   } = useChess3D();
 
   return (
+    <>
     <div className="flex flex-col lg:flex-row gap-5 p-4 max-w-7xl mx-auto">
       <div className="flex-1">
         <div className="relative rounded-xl overflow-hidden shadow-[0_0_60px_rgba(201,168,76,0.15)] border border-[#2a2215]">
@@ -134,5 +136,10 @@ export default function ChessScene3D() {
         </motion.div>
       </div>
     </div>
+
+    <div className="max-w-7xl mx-auto w-full px-4 pb-4">
+      <ChatPanel gameState={gameState} />
+    </div>
+    </>
   );
 }

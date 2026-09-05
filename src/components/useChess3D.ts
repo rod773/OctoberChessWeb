@@ -556,7 +556,7 @@ export default function useChess3D() {
 
       preloadPieceModels(['pawn', 'rook', 'knight', 'bishop', 'queen', 'king']).then((models) => {
         loadedModelsRef.current = models;
-        if (readyRef.current) spawnPieces(gsRef.current, true);
+        if (readyRef.current) spawnPieces(gsRef.current, false);
       });
 
       // ---- pointer handling ----

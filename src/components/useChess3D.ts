@@ -327,6 +327,7 @@ export default function useChess3D() {
           bd.position.set(wx, dh, wz);
           w.addBody(bd);
           group.position.set(wx, dh, wz);
+          group.rotation.copy(group.userData.baseRotation || new THREE.Euler());
           sceneRef.current.add(group);
           piecesRef.current.push({ group, body: bd, pos: { x, y } });
         } else {
@@ -607,7 +608,7 @@ export default function useChess3D() {
 
         for (const e of piecesRef.current) {
           if (!e.body) continue;
-          if (e.body.position.y <= .12 && Math.abs(e.body.velocity.y) < 1.0) {
+          if (e.body.position.y <= .50 && Math.abs(e.body.velocity.y) < 1.5) {
             e.group.position.set(e.pos.x - 3.5, 0.08, 3.5 - e.pos.y);
             e.group.rotation.copy(e.group.userData.baseRotation || new THREE.Euler());
             world.removeBody(e.body); e.body = null;

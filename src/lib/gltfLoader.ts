@@ -34,15 +34,16 @@ async function loadManifest(basePath: string): Promise<Record<string, any>> {
   return manifestCache.promise;
 }
 
-function computeScale(manifest: Record<string, any>, set: string): number {
+function computeScale(manifest: Record<string, any>, set: string, code: string): number {
   const report = manifest?.report?.[set];
   if (!report) return 1;
+  const entry = report[code];
   const kingHeight = report.K?.height ?? TARGET_KING_HEIGHT;
-  const footprints = ['K', 'Q', 'R', 'B', 'N', 'P']
-    .map((code) => Math.max(...(report[code]?.footprint ?? [1, 1])))
-    .sort((a, b) => b - a);
-  const constraining = footprints[1] ?? footprints[0];
-  return Math.min(TARGET_KING_HEIGHT / kingHeight, MAX_FOOTPRINT / constraining);
+  const kingScale = TARGET_KING_HEIGHT / kingHeight;
+  // Per-piece footprint clamp, else use the global king-scaled size
+  const footprint = entry?.footprint ?? [1, 1];
+  const footprintScale = MAX_FOOTPRINT / Math.max(footprint[0], footprint[1]);
+  return Math.min(kingScale, footprintScale);
 }
 
 async function loadPieceGeometry(set: string, code: string, basePath: string): Promise<THREE.BufferGeometry | null> {
@@ -56,6 +57,25 @@ async function loadPieceGeometry(set: string, code: string, basePath: string): P
   return geometry;
 }
 
+// Center the geometry on XZ=0 and sit its base on Y=0.
+// Uses bounding box center for XZ centering and applies the manifest's recenteredBy offset.
+function centerGeometry(geometry: THREE.BufferGeometry, recenterBy: [number, number, number]): void {
+  geometry.computeBoundingBox();
+  const bb = geometry.boundingBox!;
+  const cx = (bb.min.x + bb.max.x) * 0.5;
+  const cz = (bb.min.z + bb.max.z) * 0.5;
+  const baseY = bb.min.y;
+  const m = new THREE.Matrix4();
+  m.makeTranslation(
+    -cx + recenterBy[0],
+    -baseY + recenterBy[1],
+    -cz + recenterBy[2],
+  );
+  geometry.applyMatrix4(m);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+}
+
 export async function loadPieceModel(type: string, side: 'white' | 'black', set = 'classic'): Promise<THREE.Group | null> {
   const key = `${set}_${type}_${side}`;
   const cached = modelCache.get(key);
@@ -63,12 +83,18 @@ export async function loadPieceModel(type: string, side: 'white' | 'black', set 
 
   const basePath = '/models';
   const manifest = await loadManifest(basePath);
-  const scale = computeScale(manifest, set);
   const code = PIECE_CODES[type];
   if (!code) return null;
 
   const geometry = await loadPieceGeometry(set, code, basePath);
   if (!geometry) return null;
+
+  const report = manifest?.report?.[set]?.[code];
+  const recenterBy: [number, number, number] = (report?.recenteredBy as [number, number, number]) ?? [0, 0, 0];
+
+  centerGeometry(geometry, recenterBy);
+
+  const scale = computeScale(manifest, set, code);
 
   const mat = new THREE.MeshStandardMaterial({
     color: side === 'white' ? 0xd4af37 : 0x1c1c1c,

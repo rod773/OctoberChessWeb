@@ -340,6 +340,30 @@ export default function useChess3D() {
     }
   }, [clearPieces]);
 
+  // Replace procedural pieces with loaded 3D models without physics reset
+  const replaceWithModels = useCallback(() => {
+    if (!sceneRef.current || loadedModelsRef.current.size === 0) return;
+    for (const entry of piecesRef.current) {
+      const gs = gsRef.current;
+      const piece = gs.board[entry.pos.x][entry.pos.y];
+      if (!piece) continue;
+      const model = loadedModelsRef.current.get(`${piece.type}_${piece.side}`);
+      if (!model) continue;
+      const newGroup = model.clone(true);
+      newGroup.userData.baseRotation = entry.group.userData.baseRotation?.clone() || new THREE.Euler();
+      newGroup.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          (child as THREE.Mesh).material = makeMat(piece.side);
+        }
+      });
+      newGroup.position.copy(entry.group.position);
+      newGroup.rotation.copy(entry.group.rotation);
+      sceneRef.current.remove(entry.group);
+      sceneRef.current.add(newGroup);
+      entry.group = newGroup;
+    }
+  }, []);
+
   // ---- move a single piece on the board ----
   const moveMesh = useCallback((from: Position, to: Position, castling?: 'kingside' | 'queenside') => {
     // remove captured piece if any
@@ -556,7 +580,7 @@ export default function useChess3D() {
 
       preloadPieceModels(['pawn', 'rook', 'knight', 'bishop', 'queen', 'king']).then((models) => {
         loadedModelsRef.current = models;
-        if (readyRef.current) spawnPieces(gsRef.current, false);
+        if (readyRef.current) replaceWithModels();
       });
 
       // ---- pointer handling ----

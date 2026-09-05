@@ -137,8 +137,8 @@ function isSquareAttackedBy(board, pos, attackerSide) {
       const piece = board[x][y];
       if (piece && piece.side === attackerSide) {
         const moves = getRawMoves(board, { x, y }, attackerSide, null, {
-          whiteKingside: true, whiteQueenside: true,
-          blackKingside: true, blackQueenside: true,
+          whiteKingside: false, whiteQueenside: false,
+          blackKingside: false, blackQueenside: false,
         });
         if (moves.some(m => m.to.x === pos.x && m.to.y === pos.y)) return true;
       }

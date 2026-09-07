@@ -434,7 +434,7 @@ export default function useChess3D() {
     clearHL();
     refreshColors(null, []);
     setSelSq(null); setVm([]);
-    if (isCheckmate(next, 'black')) { syncUI(next, nh, false, 'Checkmate — You win!'); return; }
+    if (isCheckmate(next, 'black')) { syncUI(next, nh, false, 'Congratulations! You win by checkmate!'); return; }
     if (isStalemate(next, 'black')) { syncUI(next, nh, false, 'Draw by stalemate');    return; }
     const st = isInCheck(next.board, 'black') ? 'Check! AI thinking...' : 'AI thinking...';
     syncUI(next, nh, false, st);

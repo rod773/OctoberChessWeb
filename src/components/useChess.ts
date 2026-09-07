@@ -55,7 +55,7 @@ export default function useChess() {
     setMoveHistory(newHistory);
 
     if (isCheckmate(newState, 'black')) {
-      setGameStatus('Checkmate - You win!');
+      setGameStatus('Congratulations! You win by checkmate!');
       return;
     }
     if (isStalemate(newState, 'black')) {

@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { RotateCcw, Plus, Crown, BookOpen, MousePointer2 } from 'lucide-react';
 import useChess3D from './useChess3D';
 import ChatPanel from './ChatPanel';
+import WinMessage from './WinMessage';
 
 export default function ChessScene3D() {
   const {
@@ -34,6 +35,7 @@ export default function ChessScene3D() {
               exit={{ opacity: 0, y: -5 }}
               transition={{ duration: 0.3 }}
               className={`text-center mt-3 text-sm font-medium tracking-wide ${
+                gameStatus.includes('Congratulations') ? 'text-emerald-400' :
                 gameStatus.includes('mate') ? 'text-red-400' :
                 gameStatus.includes('Draw') ? 'text-gray-500' :
                 gameStatus.includes('Check') ? 'text-[#d4a84c]' :
@@ -140,6 +142,8 @@ export default function ChessScene3D() {
       <div className="mt-4">
         <ChatPanel gameState={gameState} />
       </div>
+
+      {gameStatus.includes('Congratulations') && <WinMessage />}
     </div>
   );
 }

@@ -68,22 +68,22 @@ const PROFILES: Record<string, THREE.Vector2[]> = {
 };
 
 // ---------------------------------------------------------------------------
-// Materials — metallic gold (white side) and dark steel (black side)
+// Materials — ivory (white side) and dark ebony (black side)
 // ---------------------------------------------------------------------------
 function makeMat(side: 'white' | 'black'): THREE.MeshStandardMaterial {
   if (side === 'white') {
     return new THREE.MeshStandardMaterial({
-      color:     0xd4af37,   // gold
-      metalness: 0.85,
-      roughness: 0.20,
-      envMapIntensity: 1.4,
+      color:     0xf5f0e1,   // ivory — warm white, distinct from tan squares
+      metalness: 0.20,
+      roughness: 0.35,
+      envMapIntensity: 1.0,
     });
   }
   return new THREE.MeshStandardMaterial({
-    color:     0x1c1c1c,   // dark steel
-    metalness: 0.80,
-    roughness: 0.28,
-    envMapIntensity: 1.2,
+    color:     0x1a1a1a,   // near-black ebony
+    metalness: 0.50,
+    roughness: 0.40,
+    envMapIntensity: 0.8,
   });
 }
 

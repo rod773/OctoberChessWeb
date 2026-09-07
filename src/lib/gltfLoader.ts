@@ -97,10 +97,10 @@ export async function loadPieceModel(type: string, side: 'white' | 'black', set 
   const scale = computeScale(manifest, set, code);
 
   const mat = new THREE.MeshStandardMaterial({
-    color: side === 'white' ? 0xd4af37 : 0x1c1c1c,
-    metalness: 0.85,
-    roughness: side === 'white' ? 0.20 : 0.28,
-    envMapIntensity: 1.4,
+    color: side === 'white' ? 0xf5f0e1 : 0x1a1a1a,
+    metalness: side === 'white' ? 0.20 : 0.50,
+    roughness: side === 'white' ? 0.35 : 0.40,
+    envMapIntensity: side === 'white' ? 1.0 : 0.8,
   });
 
   const mesh = new THREE.Mesh(geometry, mat);

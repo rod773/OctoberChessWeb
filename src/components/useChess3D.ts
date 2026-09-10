@@ -12,18 +12,25 @@ import {
 } from '@/lib/engine';
 import { getBestMoveAsync } from '@/lib/aiWorkerClient';
 import { preloadPieceModels } from '@/lib/gltfLoader';
+import { recordWin, getEquippedSkin } from '@/lib/rewards';
+import type useGameTimer from './useGameTimer';
 
 export const DIFFICULTY_LEVELS = [
-  { label: 'Fool (2 plies)', depth: 2, timeLimit: 1000 },
-  { label: 'Very Easy (3 plies)', depth: 3, timeLimit: 1500 },
-  { label: 'Easy (4 plies)', depth: 4, timeLimit: 2000 },
-  { label: 'Medium (5 plies)', depth: 5, timeLimit: 3000 },
-  { label: 'Hard (6 plies)', depth: 6, timeLimit: 5000 },
-  { label: 'Harder (7 plies)', depth: 7, timeLimit: 8000 },
-  { label: 'Challenging (8 plies)', depth: 8, timeLimit: 12000 },
+  { label: 'Fool (2 plies)',         depth: 2,  timeLimit: 1000  },
+  { label: 'Very Easy (3 plies)',    depth: 3,  timeLimit: 1500  },
+  { label: 'Easy (4 plies)',         depth: 4,  timeLimit: 2000  },
+  { label: 'Medium (5 plies)',       depth: 5,  timeLimit: 3000  },
+  { label: 'Hard (6 plies)',         depth: 6,  timeLimit: 5000  },
+  { label: 'Harder (7 plies)',       depth: 7,  timeLimit: 8000  },
+  { label: 'Challenging (8 plies)',  depth: 8,  timeLimit: 12000 },
+  { label: 'Expert (9 plies)',       depth: 9,  timeLimit: 20000 },
+  { label: 'Master (10 plies)',      depth: 10, timeLimit: 35000 },
+  { label: 'Grandmaster (11 plies)', depth: 11, timeLimit: 60000 },
+  { label: 'Legend (12 plies)',      depth: 12, timeLimit: 90000 },
+  { label: 'Immortal (14 plies)',    depth: 14, timeLimit: 180000 },
 ] as const;
 
-const DEFAULT_DIFFICULTY = 2;
+const DEFAULT_DIFFICULTY = 3;
 
 // ---------------------------------------------------------------------------
 // Lathe profiles — classic Staunton-style silhouettes
@@ -82,21 +89,59 @@ const PROFILES: Record<string, THREE.Vector2[]> = {
 // ---------------------------------------------------------------------------
 // Materials — copper (white side) and charcoal (black side)
 // ---------------------------------------------------------------------------
+const DEFAULT_WHITE_COLOR = 0xc9943e;
+const DEFAULT_BLACK_COLOR = 0x2a2a2a;
+const pieceSkinOverride = { white: DEFAULT_WHITE_COLOR, black: DEFAULT_BLACK_COLOR };
+
+export function applySkinColors() {
+  const skin = getEquippedSkin('pieces');
+  if (skin && skin.colors.white !== undefined && skin.colors.black !== undefined) {
+    pieceSkinOverride.white = skin.colors.white;
+    pieceSkinOverride.black = skin.colors.black;
+  } else {
+    pieceSkinOverride.white = DEFAULT_WHITE_COLOR;
+    pieceSkinOverride.black = DEFAULT_BLACK_COLOR;
+  }
+}
+
 function makeMat(side: 'white' | 'black'): THREE.MeshStandardMaterial {
   if (side === 'white') {
     return new THREE.MeshStandardMaterial({
-      color:     0xc9943e,   // copper-gold
+      color:     pieceSkinOverride.white,
       metalness: 0.85,
       roughness: 0.20,
       envMapIntensity: 1.4,
     });
   }
   return new THREE.MeshStandardMaterial({
-    color:     0x2a2a2a,   // charcoal — lighter than dark squares
+    color:     pieceSkinOverride.black,
     metalness: 0.60,
     roughness: 0.35,
     envMapIntensity: 1.0,
   });
+}
+
+// Board skin overrides
+const boardSkinOverride = {
+  darkSquare: 0x2c1008,
+  lightSquare: 0xd4a96a,
+  base: 0x3d1c02,
+  border: 0x8b4513,
+};
+
+export function applyBoardSkin() {
+  const skin = getEquippedSkin('board');
+  if (skin && skin.colors.darkSquare !== undefined) {
+    boardSkinOverride.darkSquare = skin.colors.darkSquare;
+    boardSkinOverride.lightSquare = skin.colors.lightSquare ?? 0xd4a96a;
+    boardSkinOverride.base = skin.colors.base ?? 0x3d1c02;
+    boardSkinOverride.border = skin.colors.border ?? 0x8b4513;
+  } else {
+    boardSkinOverride.darkSquare = 0x2c1008;
+    boardSkinOverride.lightSquare = 0xd4a96a;
+    boardSkinOverride.base = 0x3d1c02;
+    boardSkinOverride.border = 0x8b4513;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -214,7 +259,23 @@ function makePieceMesh(type: string, side: 'white' | 'black'): THREE.Group {
 // ---------------------------------------------------------------------------
 type PieceEntry = { group: THREE.Group; body: CANNON.Body | null; pos: Position };
 
-export default function useChess3D() {
+interface UseChess3DTimer {
+  whiteTime: number;
+  blackTime: number;
+  isTimerRunning: boolean;
+  timerExpiredSide: 'white' | 'black' | null;
+  timeControlIndex: number;
+  setTimeControlIndex: (idx: number) => void;
+  startTimer: (side: 'white' | 'black') => void;
+  stopTimer: () => void;
+  switchTurn: (side: 'white' | 'black') => void;
+  resetTimer: () => void;
+  formatTime: (seconds: number) => string;
+  isWarning: (side: 'white' | 'black') => boolean;
+  isCritical: (side: 'white' | 'black') => boolean;
+}
+
+export default function useChess3D(timerHook?: UseChess3DTimer) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   // Three + cannon refs (stable across renders)
@@ -240,6 +301,9 @@ export default function useChess3D() {
 
   // Stable callback ref — avoids stale closure in the pointer listener
   const clickRef = useRef<(p: Position) => void>(() => {});
+
+  // Reward tracking
+  const [newlyUnlocked, setNewlyUnlocked] = useState<string[]>([]);
 
   // React UI state
   const [gameState, setGameState]   = useState<GameState>(() => createInitialState());
@@ -302,8 +366,8 @@ export default function useChess3D() {
       const mat   = mesh.material as THREE.MeshStandardMaterial;
       if (isSel)      { mat.color.setHex(0xffd700); mat.emissive.setHex(0x554400); }
       else if (isHL)  { mat.color.setHex(0x22cc44); mat.emissive.setHex(0x0a2210); }
-      else if (dark)  { mat.color.setHex(0x2c1008); mat.emissive.setHex(0x000000); }
-      else            { mat.color.setHex(0xd4a96a); mat.emissive.setHex(0x000000); }
+      else if (dark)  { mat.color.setHex(boardSkinOverride.darkSquare); mat.emissive.setHex(0x000000); }
+      else            { mat.color.setHex(boardSkinOverride.lightSquare); mat.emissive.setHex(0x000000); }
     }
   }, []);
 
@@ -437,15 +501,26 @@ export default function useChess3D() {
       histRef.current = nh;
       aiRef.current   = false;
       let st = 'Your turn';
-      if (isCheckmate(next, 'white'))          st = 'Checkmate — AI wins!';
-      else if (isStalemate(next, 'white'))     st = 'Draw by stalemate';
-      else if (isInCheck(next.board, 'white')) st = 'Check! Your turn';
+      if (isCheckmate(next, 'white')) {
+        st = 'Checkmate — AI wins!';
+      } else if (isStalemate(next, 'white')) {
+        st = 'Draw by stalemate';
+      } else if (isInCheck(next.board, 'white')) {
+        st = 'Check! Your turn';
+      }
       syncUI(next, nh, false, st);
+      // Switch timer to white's turn after AI moves
+      if (timerHook && !st.includes('mate') && !st.includes('Draw')) {
+        timerHook.switchTurn('white');
+      } else if (timerHook && (st.includes('mate') || st.includes('Draw'))) {
+        timerHook.stopTimer();
+      }
     } else {
       aiRef.current = false;
       syncUI(gs, hist, false, 'Draw — no moves');
+      if (timerHook) timerHook.stopTimer();
     }
-  }, [syncUI, moveMesh, difficulty]);
+  }, [syncUI, moveMesh, difficulty, timerHook]);
 
   // ---- execute player move ----
   const executeMove = useCallback((move: Move) => {
@@ -461,17 +536,32 @@ export default function useChess3D() {
     clearHL();
     refreshColors(null, []);
     setSelSq(null); setVm([]);
-    if (isCheckmate(next, 'black')) { syncUI(next, nh, false, 'Congratulations! You win by checkmate!'); return; }
-    if (isStalemate(next, 'black')) { syncUI(next, nh, false, 'Draw by stalemate');    return; }
+    if (isCheckmate(next, 'black')) {
+      // Record win for rewards
+      const unlocked = recordWin(difficulty);
+      if (unlocked.length > 0) setNewlyUnlocked(unlocked);
+      syncUI(next, nh, false, 'Congratulations! You win by checkmate!');
+      if (timerHook) timerHook.stopTimer();
+      return;
+    }
+    if (isStalemate(next, 'black')) {
+      syncUI(next, nh, false, 'Draw by stalemate');
+      if (timerHook) timerHook.stopTimer();
+      return;
+    }
     const st = isInCheck(next.board, 'black') ? 'Check! AI thinking...' : 'AI thinking...';
     syncUI(next, nh, false, st);
+    // Switch timer to black's turn after player moves
+    if (timerHook) timerHook.switchTurn('black');
     doAiMove(next, nh);
-  }, [syncUI, doAiMove, moveMesh, clearHL, refreshColors]);
+  }, [syncUI, doAiMove, moveMesh, clearHL, refreshColors, difficulty, timerHook]);
 
   // ---- click handler (always latest via ref) ----
   const handleSquareClick = useCallback((pos: Position) => {
     if (aiRef.current) return;
     if (gsRef.current.turn !== 'white') return;
+    // Block clicks if timer expired for white
+    if (timerHook && timerHook.timerExpiredSide === 'white') return;
     const gs    = gsRef.current;
     const piece = getPiece(gs.board, pos);
 
@@ -496,7 +586,7 @@ export default function useChess3D() {
       refreshColors(null, []);
       clearHL();
     }
-  }, [executeMove, refreshColors, showHL, clearHL]);
+  }, [executeMove, refreshColors, showHL, clearHL, timerHook]);
 
   // Keep clickRef always pointing at the latest handleSquareClick
   useEffect(() => { clickRef.current = handleSquareClick; });
@@ -570,16 +660,19 @@ export default function useChess3D() {
       gnd.position.set(0, .05, 0);
       world.addBody(gnd);
 
-      // board geometry
+      // board geometry — apply skin colors
+      applyBoardSkin();
+      applySkinColors();
+
       const baseMesh = new THREE.Mesh(
         new THREE.BoxGeometry(9.2, .35, 9.2),
-        new THREE.MeshStandardMaterial({ color: 0x3d1c02, roughness: .5, metalness: .05 }),
+        new THREE.MeshStandardMaterial({ color: boardSkinOverride.base, roughness: .5, metalness: .05 }),
       );
       baseMesh.position.y = -.225; baseMesh.receiveShadow = true; scene.add(baseMesh);
 
       const borderMesh = new THREE.Mesh(
         new THREE.BoxGeometry(9.6, .06, 9.6),
-        new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: .35, metalness: .1 }),
+        new THREE.MeshStandardMaterial({ color: boardSkinOverride.border, roughness: .35, metalness: .1 }),
       );
       borderMesh.position.y = -.02; scene.add(borderMesh);
 
@@ -590,7 +683,7 @@ export default function useChess3D() {
           const sq = new THREE.Mesh(
             new THREE.BoxGeometry(1.0, .08, 1.0),
             new THREE.MeshStandardMaterial({
-              color:     dark ? 0x2c1008 : 0xd4a96a,
+              color:     dark ? boardSkinOverride.darkSquare : boardSkinOverride.lightSquare,
               roughness: dark ? .30      : .35,
               metalness: dark ? .10      : .05,
             }),
@@ -714,9 +807,16 @@ export default function useChess3D() {
     gsRef.current = fresh; selRef.current = null; vmRef.current = [];
     aiRef.current = false; histRef.current = [];
     clearHL(); refreshColors(null, []);
+    setNewlyUnlocked([]);
     syncUI(fresh, [], false, 'Your turn');
     spawnPieces(fresh, true);
-  }, [syncUI, clearHL, refreshColors, spawnPieces]);
+    applyBoardSkin();
+    applySkinColors();
+    if (timerHook) {
+      timerHook.resetTimer();
+      timerHook.startTimer('white');
+    }
+  }, [syncUI, clearHL, refreshColors, spawnPieces, timerHook]);
 
   const handleUndo = useCallback(() => {
     if (gsRef.current.moveHistory.length < 2 || aiRef.current) return;
@@ -731,5 +831,9 @@ export default function useChess3D() {
     spawnPieces(state, false);
   }, [syncUI, clearHL, refreshColors, spawnPieces]);
 
-  return { canvasRef, gameStatus: status, isThinking, moveHistory: history, gameState, handleNewGame, handleUndo, difficulty, setDifficulty };
+  return {
+    canvasRef, gameStatus: status, isThinking, moveHistory: history,
+    gameState, handleNewGame, handleUndo, difficulty, setDifficulty,
+    newlyUnlocked, clearNewlyUnlocked: () => setNewlyUnlocked([]),
+  };
 }

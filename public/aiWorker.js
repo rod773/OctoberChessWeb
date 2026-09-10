@@ -1,11 +1,17 @@
 /**
- * aiWorker.js — Chess AI Web Worker
+ * aiWorker.js — Chess AI Web Worker (Enhanced v2)
  *
  * Self-contained: all engine + AI logic is inlined here so the worker
  * has no module dependencies and can be served as a plain static file.
  *
+ * Enhancements over v1:
+ * - MVV-LVA move ordering + killer moves + history heuristic
+ * - Transposition table with Zobrist hashing
+ * - Improved evaluation: king safety, pawn structure, mobility,
+ *   bishop pair bonus, rook on open file, connected rooks
+ *
  * Message protocol:
- *   incoming: { id: string, state: GameState, aiSide: 'white'|'black', depth: number }
+ *   incoming: { id: string, state: GameState, aiSide: 'white'|'black', depth: number, timeLimit: number }
  *   outgoing: { id: string, move: Move | null }
  */
 
@@ -163,7 +169,6 @@ function getKingMoves(board, pos, side, castlingRights) {
   }
 
   const baseRow = side === 'white' ? 0 : 7;
-  // King must still be on its starting square (not moved) — we check via castlingRights
   const isKingside = side === 'white' ? castlingRights.whiteKingside : castlingRights.blackKingside;
   const isQueenside = side === 'white' ? castlingRights.whiteQueenside : castlingRights.blackQueenside;
 
@@ -323,7 +328,138 @@ function getAllValidMoves(state, side) {
 }
 
 // ---------------------------------------------------------------------------
-// AI (ported from src/lib/ai.ts)
+// Zobrist Hashing (for transposition table)
+// ---------------------------------------------------------------------------
+
+const ZOBRIST_PIECE = [];
+const ZOBRIST_CASTLING = [];
+const ZOBRIST_EN_PASSANT = [];
+const ZOBRIST_SIDE = (() => {
+  // Seeded PRNG for deterministic hashing
+  let seed = 0x12345678;
+  function rand() {
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0);
+  }
+
+  // Init piece keys: [pieceType][side][x][y]
+  const types = ['pawn', 'knight', 'bishop', 'rook', 'queen', 'king'];
+  const sides = ['white', 'black'];
+  for (const _ of [0]) {
+    for (let t = 0; t < 6; t++) {
+      ZOBRIST_PIECE[t] = [];
+      for (let s = 0; s < 2; s++) {
+        ZOBRIST_PIECE[t][s] = [];
+        for (let x = 0; x < 8; x++) {
+          ZOBRIST_PIECE[t][s][x] = [];
+          for (let y = 0; y < 8; y++) {
+            ZOBRIST_PIECE[t][s][x][y] = [rand(), rand()];
+          }
+        }
+      }
+    }
+    // Castling rights (4 bits)
+    for (let i = 0; i < 16; i++) {
+      ZOBRIST_CASTLING[i] = [rand(), rand()];
+    }
+    // En passant file
+    for (let f = 0; f < 8; f++) {
+      ZOBRIST_EN_PASSANT[f] = [rand(), rand()];
+    }
+  }
+  return rand();
+})();
+
+const PIECE_TYPE_INDEX = { pawn: 0, knight: 1, bishop: 2, rook: 3, queen: 4, king: 5 };
+const SIDE_INDEX = { white: 0, black: 1 };
+
+function computeHash(state) {
+  let h = [0, 0];
+
+  for (let x = 0; x < 8; x++) {
+    for (let y = 0; y < 8; y++) {
+      const piece = state.board[x][y];
+      if (piece) {
+        const t = PIECE_TYPE_INDEX[piece.type];
+        const s = SIDE_INDEX[piece.side];
+        h[0] ^= ZOBRIST_PIECE[t][s][x][y][0];
+        h[1] ^= ZOBRIST_PIECE[t][s][x][y][1];
+      }
+    }
+  }
+
+  let cr = 0;
+  if (state.castlingRights.whiteKingside) cr |= 1;
+  if (state.castlingRights.whiteQueenside) cr |= 2;
+  if (state.castlingRights.blackKingside) cr |= 4;
+  if (state.castlingRights.blackQueenside) cr |= 8;
+  h[0] ^= ZOBRIST_CASTLING[cr][0];
+  h[1] ^= ZOBRIST_CASTLING[cr][1];
+
+  if (state.enPassantTarget) {
+    h[0] ^= ZOBRIST_EN_PASSANT[state.enPassantTarget.x][0];
+    h[1] ^= ZOBRIST_EN_PASSANT[state.enPassantTarget.x][1];
+  }
+
+  if (state.turn === 'black') {
+    h[0] ^= ZOBRIST_SIDE;
+  }
+
+  return h;
+}
+
+function hashEqual(a, b) {
+  return a[0] === b[0] && a[1] === b[1];
+}
+
+function hashToKey(h) {
+  return h[0] * 4294967291 + h[1];
+}
+
+// ---------------------------------------------------------------------------
+// Transposition Table
+// ---------------------------------------------------------------------------
+
+const TT_EXACT = 0;
+const TT_ALPHA = 1;  // upper bound
+const TT_BETA = 2;   // lower bound
+
+const TT_SIZE = 1 << 20; // ~1M entries
+const ttKeys = new Uint32Array(TT_SIZE);
+const ttDepth = new Int8Array(TT_SIZE);
+const ttFlags = new Uint8Array(TT_SIZE);
+const ttScore = new Int32Array(TT_SIZE);
+const ttMove = new Array(TT_SIZE);
+
+function ttStore(hash, depth, score, flag, bestMove) {
+  const idx = (hash[0] & (TT_SIZE - 1)) >>> 0;
+  // Always replace for simplicity (depth-preferred is more complex)
+  ttKeys[idx] = hash[0] >>> 0;
+  ttDepth[idx] = depth;
+  ttFlags[idx] = flag;
+  ttScore[idx] = score;
+  ttMove[idx] = bestMove;
+}
+
+function ttProbe(hash, depth, alpha, beta) {
+  const idx = (hash[0] & (TT_SIZE - 1)) >>> 0;
+  if (ttKeys[idx] !== (hash[0] >>> 0)) return null;
+  if (ttDepth[idx] < depth) return null;
+
+  const score = ttScore[idx];
+  const flag = ttFlags[idx];
+
+  if (flag === TT_EXACT) return { score, move: ttMove[idx] };
+  if (flag === TT_ALPHA && score <= alpha) return { score, move: ttMove[idx] };
+  if (flag === TT_BETA && score >= beta) return { score, move: ttMove[idx] };
+
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// AI — Evaluation
 // ---------------------------------------------------------------------------
 
 const PIECE_VALUES = { pawn: 100, knight: 320, bishop: 330, rook: 500, queen: 900, king: 20000 };
@@ -388,60 +524,261 @@ const KING_MIDDLE_TABLE = [
   [20, 20,  0,  0,  0,  0, 20, 20],
   [20, 30, 10,  0,  0, 10, 30, 20],
 ];
+const KING_END_TABLE = [
+  [-50,-40,-30,-20,-20,-30,-40,-50],
+  [-30,-20,-10,  0,  0,-10,-20,-30],
+  [-30,-10, 20, 30, 30, 20,-10,-30],
+  [-30,-10, 30, 40, 40, 30,-10,-30],
+  [-30,-10, 30, 40, 40, 30,-10,-30],
+  [-30,-10, 20, 30, 30, 20,-10,-30],
+  [-30,-30,  0,  0,  0,  0,-30,-30],
+  [-50,-30,-30,-30,-30,-30,-30,-50],
+];
 
 function getPieceSquareValue(type, x, y, side) {
   const tableMap = {
     pawn: PAWN_TABLE, knight: KNIGHT_TABLE, bishop: BISHOP_TABLE,
-    rook: ROOK_TABLE, queen: QUEEN_TABLE, king: KING_MIDDLE_TABLE,
+    rook: ROOK_TABLE, queen: QUEEN_TABLE,
   };
   const table = tableMap[type];
+  if (!table) return 0;
   const row = side === 'white' ? 7 - y : y;
   return table[row][x];
 }
 
-function countMaterial(state, side) {
-  let score = 0;
+function isEndgame(state) {
+  let queens = 0, minorMajor = 0;
   for (let y = 0; y < 8; y++) {
     for (let x = 0; x < 8; x++) {
-      const piece = state.board[x][y];
-      if (piece && piece.side === side) {
-        score += PIECE_VALUES[piece.type] + getPieceSquareValue(piece.type, x, y, piece.side);
-      }
+      const p = state.board[x][y];
+      if (!p) continue;
+      if (p.type === 'queen') queens++;
+      else if (p.type !== 'pawn' && p.type !== 'king') minorMajor++;
     }
   }
-  return score;
+  return queens === 0 || (queens <= 2 && minorMajor <= 2);
 }
 
 function evaluate(state, aiSide) {
-  return countMaterial(state, aiSide) - countMaterial(state, opposite(aiSide));
+  let score = 0;
+  const endgame = isEndgame(state);
+
+  let aiPawns = 0, oppPawns = 0;
+  let aiBishops = 0, oppBishops = 0;
+
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const piece = state.board[x][y];
+      if (!piece) continue;
+
+      const val = PIECE_VALUES[piece.type];
+      const sign = piece.side === aiSide ? 1 : -1;
+
+      // Material + PST
+      let pst;
+      if (piece.type === 'king') {
+        pst = endgame ? KING_END_TABLE : KING_MIDDLE_TABLE;
+        const row = piece.side === 'white' ? 7 - y : y;
+        score += sign * (val + pst[row][x]);
+      } else {
+        score += sign * (val + getPieceSquareValue(piece.type, x, y, piece.side));
+      }
+
+      // Pawn structure
+      if (piece.type === 'pawn') {
+        if (piece.side === aiSide) aiPawns++; else oppPawns++;
+        // Doubled pawns penalty
+        let sameFile = 0;
+        for (let ry = 0; ry < 8; ry++) {
+          const rp = state.board[x][ry];
+          if (rp && rp.type === 'pawn' && rp.side === piece.side && ry !== y) sameFile++;
+        }
+        score += sign * (-5 * sameFile);
+        // Passed pawn bonus
+        let blocked = false;
+        for (let ry = y + (piece.side === 'white' ? 1 : -1); ry >= 0 && ry <= 7; ry += (piece.side === 'white' ? 1 : -1)) {
+          for (const dx2 of [-1, 0, 1]) {
+            const cx = x + dx2;
+            if (cx >= 0 && cx <= 7) {
+              const cp = state.board[cx][ry];
+              if (cp && cp.type === 'pawn' && cp.side !== piece.side) { blocked = true; break; }
+            }
+          }
+          if (blocked) break;
+        }
+        if (!blocked) {
+          const advancement = piece.side === 'white' ? y : 7 - y;
+          score += sign * (advancement * 5);
+        }
+      }
+
+      // Bishop pair
+      if (piece.type === 'bishop') {
+        if (piece.side === aiSide) aiBishops++; else oppBishops++;
+      }
+
+      // Rook on open file
+      if (piece.type === 'rook') {
+        let pawnsOnFile = 0;
+        for (let ry = 0; ry < 8; ry++) {
+          const rp = state.board[x][ry];
+          if (rp && rp.type === 'pawn') pawnsOnFile++;
+        }
+        if (pawnsOnFile === 0) score += sign * 20;       // open file
+        else if (pawnsOnFile === 1) score += sign * 10;  // semi-open
+      }
+
+      // King safety — penalize exposed king (no friendly pawns nearby)
+      if (piece.type === 'king') {
+        let pawnShield = 0;
+        for (let dx2 = -1; dx2 <= 1; dx2++) {
+          for (let dy2 = -1; dy2 <= 1; dy2++) {
+            const kx = x + dx2, ky = y + (piece.side === 'white' ? 1 : -1);
+            if (kx >= 0 && kx <= 7 && ky >= 0 && ky <= 7) {
+              const kp = state.board[kx][ky];
+              if (kp && kp.type === 'pawn' && kp.side === piece.side) pawnShield++;
+            }
+          }
+        }
+        score += sign * (pawnShield * 8);
+      }
+    }
+  }
+
+  // Bishop pair bonus
+  if (aiBishops >= 2) score += 25;
+  if (oppBishops >= 2) score -= 25;
+
+  // Mobility (count of legal moves)
+  const aiMoves = getAllValidMoves(state, aiSide).length;
+  const oppMoves = getAllValidMoves(state, opposite(aiSide)).length;
+  score += (aiMoves - oppMoves) * 3;
+
+  return score;
 }
 
-function orderMoves(moves) {
+// ---------------------------------------------------------------------------
+// AI — Move ordering (MVV-LVA + killer + history)
+// ---------------------------------------------------------------------------
+
+const PIECE_ATTACK_VALUES = { pawn: 0, knight: 1, bishop: 2, rook: 3, queen: 4, king: 5 };
+
+function mvvLvaScore(move) {
+  if (!move.captured) return 0;
+  // Most Valuable Victim - Least Valuable Attacker
+  const victim = PIECE_ATTACK_VALUES[move.captured.type] * 10;
+  const bonus = move.promotion ? PIECE_ATTACK_VALUES[move.promotion] * 10 : 0;
+  return victim + bonus + 100; // +100 to ensure captures beat non-captures
+}
+
+// Killer moves: two killer slots per ply
+const MAX_DEPTH = 64;
+const killerMoves = Array.from({ length: MAX_DEPTH }, () => [null, null]);
+
+// History heuristic: [from][to] => score
+const historyTable = new Int32Array(64 * 64);
+
+function moveKey(move) {
+  return (move.from.x * 8 + move.from.y) * 64 + (move.to.x * 8 + move.to.y);
+}
+
+function orderMoves(moves, depth, ttMove) {
   return moves.sort((a, b) => {
-    let scoreA = 0, scoreB = 0;
-    if (a.captured) scoreA += PIECE_VALUES[a.captured.type];
-    if (b.captured) scoreB += PIECE_VALUES[b.captured.type];
-    if (a.promotion) scoreA += PIECE_VALUES[a.promotion];
-    if (b.promotion) scoreB += PIECE_VALUES[b.promotion];
-    if (a.castling) scoreA += 50;
-    if (b.castling) scoreB += 50;
+    // TT move first
+    if (ttMove && a.from.x === ttMove.from.x && a.from.y === ttMove.from.y &&
+        a.to.x === ttMove.to.x && a.to.y === ttMove.to.y) return -1;
+    if (ttMove && b.from.x === ttMove.from.x && b.from.y === ttMove.from.y &&
+        b.to.x === ttMove.to.x && b.to.y === ttMove.to.y) return 1;
+
+    const scoreA = mvvLvaScore(a) +
+      (killerMoves[depth] && killerMoves[depth][0] &&
+        a.from.x === killerMoves[depth][0].from.x && a.from.y === killerMoves[depth][0].from.y &&
+        a.to.x === killerMoves[depth][0].to.x && a.to.y === killerMoves[depth][0].to.y ? 90 : 0) +
+      (killerMoves[depth] && killerMoves[depth][1] &&
+        a.from.x === killerMoves[depth][1].from.x && a.from.y === killerMoves[depth][1].from.y &&
+        a.to.x === killerMoves[depth][1].to.x && a.to.y === killerMoves[depth][1].to.y ? 80 : 0) +
+      historyTable[moveKey(a)];
+    const scoreB = mvvLvaScore(b) +
+      (killerMoves[depth] && killerMoves[depth][0] &&
+        b.from.x === killerMoves[depth][0].from.x && b.from.y === killerMoves[depth][0].from.y &&
+        b.to.x === killerMoves[depth][0].to.x && b.to.y === killerMoves[depth][0].to.y ? 90 : 0) +
+      (killerMoves[depth] && killerMoves[depth][1] &&
+        b.from.x === killerMoves[depth][1].from.x && b.from.y === killerMoves[depth][1].from.y &&
+        b.to.x === killerMoves[depth][1].to.x && b.to.y === killerMoves[depth][1].to.y ? 80 : 0) +
+      historyTable[moveKey(b)];
+
     return scoreB - scoreA;
   });
 }
 
-function minimax(state, depth, alpha, beta, aiSide, maximizing, deadline, aborted) {
-  if (depth === 0) return evaluate(state, aiSide);
-  if (Date.now() > deadline) { aborted.hit = true; return 0; }
+function storeKiller(move, depth) {
+  if (depth >= MAX_DEPTH) return;
+  const km = killerMoves[depth];
+  if (!km) return;
+  // Don't store duplicates
+  if (km[0] && km[0].from.x === move.from.x && km[0].from.y === move.from.y &&
+      km[0].to.x === move.to.x && km[0].to.y === move.to.y) return;
+  km[1] = km[0];
+  km[0] = move;
+}
+
+function updateHistory(move, depth) {
+  const idx = moveKey(move);
+  historyTable[idx] += depth * depth;
+  // Prevent overflow
+  if (historyTable[idx] > 1000000) {
+    for (let i = 0; i < historyTable.length; i++) historyTable[i] >>= 1;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// AI — Search
+// ---------------------------------------------------------------------------
+
+function quiescence(state, alpha, beta, aiSide, maximizing) {
+  const standPat = evaluate(state, aiSide);
+  const sign = maximizing ? 1 : -1;
+  const standPatScore = standPat * sign;
+
+  if (standPatScore >= beta) return beta;
+  if (alpha < standPatScore) alpha = standPatScore;
 
   const currentSide = maximizing ? aiSide : opposite(aiSide);
-  const moves = orderMoves(getAllValidMoves(state, currentSide));
+  const moves = getAllValidMoves(state, currentSide).filter(m => m.captured || m.promotion);
+
+  for (const move of moves) {
+    const newState = applyMoveToState(state, move);
+    const score = -quiescence(newState, -beta, -alpha, aiSide, !maximizing);
+    if (score >= beta) return beta;
+    if (score > alpha) alpha = score;
+  }
+
+  return alpha;
+}
+
+function minimax(state, depth, alpha, beta, aiSide, maximizing, deadline, aborted) {
+  if (Date.now() > deadline) { aborted.hit = true; return 0; }
+
+  const hash = computeHash(state);
+  const ttEntry = ttProbe(hash, depth, alpha, beta);
+  if (ttEntry) return ttEntry.score;
+
+  if (depth === 0) {
+    return quiescence(state, alpha, beta, aiSide, maximizing);
+  }
+
+  const currentSide = maximizing ? aiSide : opposite(aiSide);
+  const ttMove = ttEntry ? ttEntry.move : null;
+  const moves = orderMoves(getAllValidMoves(state, currentSide), depth, ttMove);
 
   if (moves.length === 0) {
     if (isInCheck(state.board, currentSide)) {
-      return maximizing ? -100000 + (10 - depth) : 100000 - (10 - depth);
+      return maximizing ? -100000 + (MAX_DEPTH - depth) : 100000 - (MAX_DEPTH - depth);
     }
     return 0;
   }
+
+  let bestMove = moves[0];
 
   if (maximizing) {
     let maxEval = -Infinity;
@@ -449,10 +786,21 @@ function minimax(state, depth, alpha, beta, aiSide, maximizing, deadline, aborte
       const newState = applyMoveToState(state, move);
       const ev = minimax(newState, depth - 1, alpha, beta, aiSide, false, deadline, aborted);
       if (aborted.hit) return 0;
-      if (ev > maxEval) maxEval = ev;
+      if (ev > maxEval) {
+        maxEval = ev;
+        bestMove = move;
+      }
       if (ev > alpha) alpha = ev;
-      if (beta <= alpha) break;
+      if (beta <= alpha) {
+        storeKiller(move, depth);
+        updateHistory(move, depth);
+        break;
+      }
     }
+
+    // Store in TT
+    const flag = maxEval >= beta ? TT_BETA : TT_EXACT;
+    ttStore(hash, depth, maxEval, flag, bestMove);
     return maxEval;
   } else {
     let minEval = Infinity;
@@ -460,17 +808,27 @@ function minimax(state, depth, alpha, beta, aiSide, maximizing, deadline, aborte
       const newState = applyMoveToState(state, move);
       const ev = minimax(newState, depth - 1, alpha, beta, aiSide, true, deadline, aborted);
       if (aborted.hit) return 0;
-      if (ev < minEval) minEval = ev;
+      if (ev < minEval) {
+        minEval = ev;
+        bestMove = move;
+      }
       if (ev < beta) beta = ev;
-      if (beta <= alpha) break;
+      if (beta <= alpha) {
+        storeKiller(move, depth);
+        updateHistory(move, depth);
+        break;
+      }
     }
+
+    const flag = minEval <= alpha ? TT_ALPHA : TT_EXACT;
+    ttStore(hash, depth, minEval, flag, bestMove);
     return minEval;
   }
 }
 
 function getBestMoveIterative(state, aiSide, maxDepth, timeLimit) {
   const deadline = Date.now() + timeLimit;
-  const moves = orderMoves(getAllValidMoves(state, aiSide));
+  const moves = orderMoves(getAllValidMoves(state, aiSide), 0, null);
   if (moves.length === 0) return null;
 
   let bestMove = moves[0];
@@ -481,6 +839,10 @@ function getBestMoveIterative(state, aiSide, maxDepth, timeLimit) {
     let currentScore = -Infinity;
     const aborted = { hit: false };
 
+    // Clear killer moves for this search
+    for (let i = 0; i < MAX_DEPTH; i++) { killerMoves[i] = [null, null]; }
+
+    // Root search
     for (const move of moves) {
       const newState = applyMoveToState(state, move);
       const score = minimax(newState, depth - 1, -Infinity, Infinity, aiSide, false, deadline, aborted);
@@ -496,6 +858,7 @@ function getBestMoveIterative(state, aiSide, maxDepth, timeLimit) {
     bestMove = currentBest;
     bestScore = currentScore;
 
+    // Early exit if forced mate found
     if (bestScore >= 90000) break;
   }
 

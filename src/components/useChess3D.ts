@@ -13,6 +13,18 @@ import {
 import { getBestMoveAsync } from '@/lib/aiWorkerClient';
 import { preloadPieceModels } from '@/lib/gltfLoader';
 
+export const DIFFICULTY_LEVELS = [
+  { label: 'Fool (2 plies)', depth: 2 },
+  { label: 'Very Easy (3 plies)', depth: 3 },
+  { label: 'Easy (4 plies)', depth: 4 },
+  { label: 'Medium (5 plies)', depth: 5 },
+  { label: 'Hard (6 plies)', depth: 6 },
+  { label: 'Harder (7 plies)', depth: 7 },
+  { label: 'Challenging (8 plies)', depth: 8 },
+] as const;
+
+const DEFAULT_DIFFICULTY = 2;
+
 // ---------------------------------------------------------------------------
 // Lathe profiles — classic Staunton-style silhouettes
 // Each profile is the right-hand cross-section revolved 360° around Y.
@@ -236,12 +248,27 @@ export default function useChess3D() {
   const [isThinking, setIsThinking] = useState(false);
   const [status, setStatus]         = useState('Your turn');
   const [history, setHistory]       = useState<string[]>([]);
+  const [difficulty, setDifficultyState] = useState<number>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('chess-difficulty');
+      if (saved !== null) {
+        const n = parseInt(saved, 10);
+        if (n >= 0 && n < DIFFICULTY_LEVELS.length) return n;
+      }
+    }
+    return DEFAULT_DIFFICULTY;
+  });
 
   const syncUI = useCallback((s: GameState, h: string[], ai: boolean, st: string) => {
     setGameState({ ...s });
     setHistory([...h]);
     setIsThinking(ai);
     if (st) setStatus(st);
+  }, []);
+
+  const setDifficulty = useCallback((idx: number) => {
+    setDifficultyState(idx);
+    localStorage.setItem('chess-difficulty', String(idx));
   }, []);
 
   // ---- highlights ----
@@ -400,7 +427,7 @@ export default function useChess3D() {
   const doAiMove = useCallback(async (gs: GameState, hist: string[]) => {
     aiRef.current = true;
     syncUI(gs, hist, true, 'AI thinking...');
-    const aiMove = await getBestMoveAsync(gs, 'black', 3);
+    const aiMove = await getBestMoveAsync(gs, 'black', DIFFICULTY_LEVELS[difficulty].depth);
     if (aiMove) {
       const next = applyMoveToState(gs, aiMove);
       const str  = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
@@ -418,7 +445,7 @@ export default function useChess3D() {
       aiRef.current = false;
       syncUI(gs, hist, false, 'Draw — no moves');
     }
-  }, [syncUI, moveMesh]);
+  }, [syncUI, moveMesh, difficulty]);
 
   // ---- execute player move ----
   const executeMove = useCallback((move: Move) => {
@@ -704,5 +731,5 @@ export default function useChess3D() {
     spawnPieces(state, false);
   }, [syncUI, clearHL, refreshColors, spawnPieces]);
 
-  return { canvasRef, gameStatus: status, isThinking, moveHistory: history, gameState, handleNewGame, handleUndo };
+  return { canvasRef, gameStatus: status, isThinking, moveHistory: history, gameState, handleNewGame, handleUndo, difficulty, setDifficulty };
 }

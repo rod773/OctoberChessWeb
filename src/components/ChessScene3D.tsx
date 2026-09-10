@@ -2,8 +2,8 @@
 
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { RotateCcw, Plus, Crown, BookOpen, MousePointer2 } from 'lucide-react';
-import useChess3D from './useChess3D';
+import { RotateCcw, Plus, Crown, BookOpen, MousePointer2, Cog } from 'lucide-react';
+import useChess3D, { DIFFICULTY_LEVELS } from './useChess3D';
 import ChatPanel from './ChatPanel';
 import WinMessage from './WinMessage';
 
@@ -16,6 +16,8 @@ export default function ChessScene3D() {
     gameState,
     handleNewGame,
     handleUndo,
+    difficulty,
+    setDifficulty,
   } = useChess3D();
 
   return (
@@ -82,6 +84,34 @@ export default function ChessScene3D() {
                 Undo
               </motion.button>
             </div>
+          </motion.div>
+
+          <motion.div
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.5, delay: 0.35 }}
+            className="bg-[#111110] rounded-xl p-4 border border-[#1f1c15]"
+          >
+            <h3 className="flex items-center gap-2 font-semibold text-[#c9a84c] mb-3 text-sm uppercase tracking-wider">
+              <Cog size={14} />
+              Difficulty
+            </h3>
+            <select
+              value={difficulty}
+              onChange={(e) => setDifficulty(Number(e.target.value))}
+              className="w-full bg-[#1a1812] text-[#c9a84c] border border-[#2a2215] rounded-lg px-3 py-2.5 text-sm font-medium focus:outline-none focus:border-[#c9a84c]/50 cursor-pointer appearance-none"
+              style={{
+                backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23c9a84c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E")`,
+                backgroundRepeat: 'no-repeat',
+                backgroundPosition: 'right 12px center',
+              }}
+            >
+              {DIFFICULTY_LEVELS.map((level, i) => (
+                <option key={i} value={i} className="bg-[#1a1812] text-[#c9a84c]">
+                  {level.label}
+                </option>
+              ))}
+            </select>
           </motion.div>
 
           <motion.div

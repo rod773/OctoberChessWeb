@@ -14,13 +14,13 @@ import { getBestMoveAsync } from '@/lib/aiWorkerClient';
 import { preloadPieceModels } from '@/lib/gltfLoader';
 
 export const DIFFICULTY_LEVELS = [
-  { label: 'Fool (2 plies)', depth: 2 },
-  { label: 'Very Easy (3 plies)', depth: 3 },
-  { label: 'Easy (4 plies)', depth: 4 },
-  { label: 'Medium (5 plies)', depth: 5 },
-  { label: 'Hard (6 plies)', depth: 6 },
-  { label: 'Harder (7 plies)', depth: 7 },
-  { label: 'Challenging (8 plies)', depth: 8 },
+  { label: 'Fool (2 plies)', depth: 2, timeLimit: 1000 },
+  { label: 'Very Easy (3 plies)', depth: 3, timeLimit: 1500 },
+  { label: 'Easy (4 plies)', depth: 4, timeLimit: 2000 },
+  { label: 'Medium (5 plies)', depth: 5, timeLimit: 3000 },
+  { label: 'Hard (6 plies)', depth: 6, timeLimit: 5000 },
+  { label: 'Harder (7 plies)', depth: 7, timeLimit: 8000 },
+  { label: 'Challenging (8 plies)', depth: 8, timeLimit: 12000 },
 ] as const;
 
 const DEFAULT_DIFFICULTY = 2;
@@ -427,7 +427,7 @@ export default function useChess3D() {
   const doAiMove = useCallback(async (gs: GameState, hist: string[]) => {
     aiRef.current = true;
     syncUI(gs, hist, true, 'AI thinking...');
-    const aiMove = await getBestMoveAsync(gs, 'black', DIFFICULTY_LEVELS[difficulty].depth);
+    const aiMove = await getBestMoveAsync(gs, 'black', DIFFICULTY_LEVELS[difficulty].depth, DIFFICULTY_LEVELS[difficulty].timeLimit);
     if (aiMove) {
       const next = applyMoveToState(gs, aiMove);
       const str  = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;

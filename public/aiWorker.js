@@ -429,8 +429,9 @@ function orderMoves(moves) {
   });
 }
 
-function minimax(state, depth, alpha, beta, aiSide, maximizing) {
+function minimax(state, depth, alpha, beta, aiSide, maximizing, deadline, aborted) {
   if (depth === 0) return evaluate(state, aiSide);
+  if (Date.now() > deadline) { aborted.hit = true; return 0; }
 
   const currentSide = maximizing ? aiSide : opposite(aiSide);
   const moves = orderMoves(getAllValidMoves(state, currentSide));
@@ -446,7 +447,8 @@ function minimax(state, depth, alpha, beta, aiSide, maximizing) {
     let maxEval = -Infinity;
     for (const move of moves) {
       const newState = applyMoveToState(state, move);
-      const ev = minimax(newState, depth - 1, alpha, beta, aiSide, false);
+      const ev = minimax(newState, depth - 1, alpha, beta, aiSide, false, deadline, aborted);
+      if (aborted.hit) return 0;
       if (ev > maxEval) maxEval = ev;
       if (ev > alpha) alpha = ev;
       if (beta <= alpha) break;
@@ -456,7 +458,8 @@ function minimax(state, depth, alpha, beta, aiSide, maximizing) {
     let minEval = Infinity;
     for (const move of moves) {
       const newState = applyMoveToState(state, move);
-      const ev = minimax(newState, depth - 1, alpha, beta, aiSide, true);
+      const ev = minimax(newState, depth - 1, alpha, beta, aiSide, true, deadline, aborted);
+      if (aborted.hit) return 0;
       if (ev < minEval) minEval = ev;
       if (ev < beta) beta = ev;
       if (beta <= alpha) break;
@@ -465,20 +468,35 @@ function minimax(state, depth, alpha, beta, aiSide, maximizing) {
   }
 }
 
-function getBestMove(state, aiSide, depth) {
+function getBestMoveIterative(state, aiSide, maxDepth, timeLimit) {
+  const deadline = Date.now() + timeLimit;
   const moves = orderMoves(getAllValidMoves(state, aiSide));
   if (moves.length === 0) return null;
 
-  let bestMove = null;
+  let bestMove = moves[0];
   let bestScore = -Infinity;
 
-  for (const move of moves) {
-    const newState = applyMoveToState(state, move);
-    const score = minimax(newState, depth - 1, -Infinity, Infinity, aiSide, false);
-    if (score > bestScore) {
-      bestScore = score;
-      bestMove = move;
+  for (let depth = 1; depth <= maxDepth; depth++) {
+    let currentBest = null;
+    let currentScore = -Infinity;
+    const aborted = { hit: false };
+
+    for (const move of moves) {
+      const newState = applyMoveToState(state, move);
+      const score = minimax(newState, depth - 1, -Infinity, Infinity, aiSide, false, deadline, aborted);
+      if (aborted.hit) {
+        return currentBest || bestMove;
+      }
+      if (score > currentScore) {
+        currentScore = score;
+        currentBest = move;
+      }
     }
+
+    bestMove = currentBest;
+    bestScore = currentScore;
+
+    if (bestScore >= 90000) break;
   }
 
   return bestMove;
@@ -489,7 +507,9 @@ function getBestMove(state, aiSide, depth) {
 // ---------------------------------------------------------------------------
 
 self.onmessage = function (e) {
-  const { id, state, aiSide, depth } = e.data;
-  const move = getBestMove(state, aiSide, depth != null ? depth : 3);
+  const { id, state, aiSide, depth, timeLimit } = e.data;
+  const maxDepth = depth != null ? depth : 3;
+  const limit = timeLimit != null ? timeLimit : 5000;
+  const move = getBestMoveIterative(state, aiSide, maxDepth, limit);
   self.postMessage({ id, move });
 };

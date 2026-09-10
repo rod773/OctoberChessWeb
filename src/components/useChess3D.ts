@@ -17,17 +17,17 @@ import type useGameTimer from './useGameTimer';
 
 export const DIFFICULTY_LEVELS = [
   { label: 'Fool (2 plies)',         depth: 2,  timeLimit: 1000  },
-  { label: 'Very Easy (3 plies)',    depth: 3,  timeLimit: 1500  },
-  { label: 'Easy (4 plies)',         depth: 4,  timeLimit: 2000  },
-  { label: 'Medium (5 plies)',       depth: 5,  timeLimit: 3000  },
-  { label: 'Hard (6 plies)',         depth: 6,  timeLimit: 5000  },
-  { label: 'Harder (7 plies)',       depth: 7,  timeLimit: 8000  },
-  { label: 'Challenging (8 plies)',  depth: 8,  timeLimit: 12000 },
-  { label: 'Expert (9 plies)',       depth: 9,  timeLimit: 20000 },
-  { label: 'Master (10 plies)',      depth: 10, timeLimit: 35000 },
-  { label: 'Grandmaster (11 plies)', depth: 11, timeLimit: 60000 },
-  { label: 'Legend (12 plies)',      depth: 12, timeLimit: 90000 },
-  { label: 'Immortal (14 plies)',    depth: 14, timeLimit: 180000 },
+  { label: 'Very Easy (3 plies)',    depth: 3,  timeLimit: 2000  },
+  { label: 'Easy (4 plies)',         depth: 4,  timeLimit: 3000  },
+  { label: 'Medium (5 plies)',       depth: 5,  timeLimit: 5000  },
+  { label: 'Hard (6 plies)',         depth: 6,  timeLimit: 8000  },
+  { label: 'Harder (7 plies)',       depth: 7,  timeLimit: 15000 },
+  { label: 'Challenging (8 plies)',  depth: 8,  timeLimit: 25000 },
+  { label: 'Expert (9 plies)',       depth: 9,  timeLimit: 45000 },
+  { label: 'Master (10 plies)',      depth: 10, timeLimit: 75000 },
+  { label: 'Grandmaster (11 plies)', depth: 11, timeLimit: 120000 },
+  { label: 'Legend (12 plies)',      depth: 12, timeLimit: 180000 },
+  { label: 'Immortal (14 plies)',    depth: 14, timeLimit: 300000 },
 ] as const;
 
 const DEFAULT_DIFFICULTY = 3;

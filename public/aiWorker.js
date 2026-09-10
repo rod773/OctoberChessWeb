@@ -565,6 +565,18 @@ function evaluate(state, aiSide) {
 
   let aiPawns = 0, oppPawns = 0;
   let aiBishops = 0, oppBishops = 0;
+  let aiKnights = 0, oppKnights = 0;
+  let aiRooks = 0, oppRooks = 0;
+
+  // Center control bonus (squares d4, d5, e4, e5)
+  const CENTER_SQUARES = [{x:3,y:3},{x:3,y:4},{x:4,y:3},{x:4,y:4}];
+  // Extended center (c3-c6, f3-f6)
+  const EXTENDED_CENTER = [];
+  for (let x = 2; x <= 5; x++) {
+    for (let y = 2; y <= 5; y++) {
+      EXTENDED_CENTER.push({x, y});
+    }
+  }
 
   for (let y = 0; y < 8; y++) {
     for (let x = 0; x < 8; x++) {
@@ -594,7 +606,7 @@ function evaluate(state, aiSide) {
           if (rp && rp.type === 'pawn' && rp.side === piece.side && ry !== y) sameFile++;
         }
         score += sign * (-5 * sameFile);
-        // Passed pawn bonus
+        // Passed pawn bonus (increased for advancement)
         let blocked = false;
         for (let ry = y + (piece.side === 'white' ? 1 : -1); ry >= 0 && ry <= 7; ry += (piece.side === 'white' ? 1 : -1)) {
           for (const dx2 of [-1, 0, 1]) {
@@ -608,7 +620,25 @@ function evaluate(state, aiSide) {
         }
         if (!blocked) {
           const advancement = piece.side === 'white' ? y : 7 - y;
-          score += sign * (advancement * 5);
+          score += sign * (advancement * 8); // Increased from 5 to 8
+        }
+        // Isolated pawn penalty
+        let hasFriendlyPawnOnAdjacentFiles = false;
+        for (const dx2 of [-1, 1]) {
+          const adjFile = x + dx2;
+          if (adjFile >= 0 && adjFile <= 7) {
+            for (let ry = 0; ry < 8; ry++) {
+              const rp = state.board[adjFile][ry];
+              if (rp && rp.type === 'pawn' && rp.side === piece.side) {
+                hasFriendlyPawnOnAdjacentFiles = true;
+                break;
+              }
+            }
+          }
+          if (hasFriendlyPawnOnAdjacentFiles) break;
+        }
+        if (!hasFriendlyPawnOnAdjacentFiles) {
+          score += sign * (-15); // Isolated pawn penalty
         }
       }
 
@@ -617,20 +647,41 @@ function evaluate(state, aiSide) {
         if (piece.side === aiSide) aiBishops++; else oppBishops++;
       }
 
+      // Knight outpost bonus
+      if (piece.type === 'knight') {
+        if (piece.side === aiSide) aiKnights++; else oppKnights++;
+        // Check if knight is on an outpost (protected by friendly pawn, not attackable by enemy pawns)
+        const isOutpost = (() => {
+          // Check if protected by friendly pawn
+          const pawnDir = piece.side === 'white' ? -1 : 1;
+          for (const dx2 of [-1, 1]) {
+            const px = x + dx2, py = y + pawnDir;
+            if (px >= 0 && px <= 7 && py >= 0 && py <= 7) {
+              const pawn = state.board[px][py];
+              if (pawn && pawn.type === 'pawn' && pawn.side === piece.side) return true;
+            }
+          }
+          return false;
+        })();
+        if (isOutpost) score += sign * 25;
+      }
+
       // Rook on open file
       if (piece.type === 'rook') {
+        if (piece.side === aiSide) aiRooks++; else oppRooks++;
         let pawnsOnFile = 0;
         for (let ry = 0; ry < 8; ry++) {
           const rp = state.board[x][ry];
           if (rp && rp.type === 'pawn') pawnsOnFile++;
         }
-        if (pawnsOnFile === 0) score += sign * 20;       // open file
-        else if (pawnsOnFile === 1) score += sign * 10;  // semi-open
+        if (pawnsOnFile === 0) score += sign * 25;       // open file (increased)
+        else if (pawnsOnFile === 1) score += sign * 12;  // semi-open (increased)
       }
 
       // King safety — penalize exposed king (no friendly pawns nearby)
       if (piece.type === 'king') {
         let pawnShield = 0;
+        let attackersNearKing = 0;
         for (let dx2 = -1; dx2 <= 1; dx2++) {
           for (let dy2 = -1; dy2 <= 1; dy2++) {
             const kx = x + dx2, ky = y + (piece.side === 'white' ? 1 : -1);
@@ -640,19 +691,62 @@ function evaluate(state, aiSide) {
             }
           }
         }
-        score += sign * (pawnShield * 8);
+        // Count enemy pieces attacking near king
+        for (let dx2 = -2; dx2 <= 2; dx2++) {
+          for (let dy2 = -2; dy2 <= 2; dy2++) {
+            const kx = x + dx2, ky = y + dy2;
+            if (kx >= 0 && kx <= 7 && ky >= 0 && ky <= 7) {
+              const kp = state.board[kx][ky];
+              if (kp && kp.side !== piece.side && kp.type !== 'king') attackersNearKing++;
+            }
+          }
+        }
+        score += sign * (pawnShield * 10);
+        score -= sign * (attackersNearKing * 5);
+      }
+
+      // Center control bonus for pieces (not pawns)
+      if (piece.type !== 'pawn' && piece.type !== 'king') {
+        if (CENTER_SQUARES.some(sq => sq.x === x && sq.y === y)) {
+          score += sign * 15;
+        } else if (EXTENDED_CENTER.some(sq => sq.x === x && sq.y === y)) {
+          score += sign * 5;
+        }
       }
     }
   }
 
   // Bishop pair bonus
-  if (aiBishops >= 2) score += 25;
-  if (oppBishops >= 2) score -= 25;
+  if (aiBishops >= 2) score += 30;
+  if (oppBishops >= 2) score -= 30;
 
-  // Mobility (count of legal moves)
-  const aiMoves = getAllValidMoves(state, aiSide).length;
-  const oppMoves = getAllValidMoves(state, opposite(aiSide)).length;
-  score += (aiMoves - oppMoves) * 3;
+  // Knight pair penalty (reduces mobility)
+  if (aiKnights >= 2) score -= 10;
+  if (oppKnights >= 2) score += 10;
+
+  // Mobility (count of legal moves) with piece activity bonus
+  const aiMoves = getAllValidMoves(state, aiSide);
+  const oppMoves = getAllValidMoves(state, opposite(aiSide));
+  score += (aiMoves.length - oppMoves.length) * 4; // Increased multiplier
+
+  // Piece coordination bonus: pieces controlling same squares
+  const aiCenterControl = aiMoves.filter(m => 
+    CENTER_SQUARES.some(sq => sq.x === m.to.x && sq.y === m.to.y)
+  ).length;
+  const oppCenterControl = oppMoves.filter(m => 
+    CENTER_SQUARES.some(sq => sq.x === m.to.x && sq.y === m.to.y)
+  ).length;
+  score += (aiCenterControl - oppCenterControl) * 3;
+
+  // Rook on 7th rank bonus (endgame)
+  if (endgame) {
+    for (let x = 0; x < 8; x++) {
+      const rookWhite = state.board[x][6];
+      if (rookWhite && rookWhite.type === 'rook' && rookWhite.side === 'white') score += 20;
+      const rookBlack = state.board[x][1];
+      if (rookBlack && rookBlack.type === 'rook' && rookBlack.side === 'black') score -= 20;
+    }
+  }
 
   return score;
 }
@@ -735,7 +829,9 @@ function updateHistory(move, depth) {
 // AI — Search
 // ---------------------------------------------------------------------------
 
-function quiescence(state, alpha, beta, aiSide, maximizing) {
+function quiescence(state, alpha, beta, aiSide, maximizing, deadline, aborted) {
+  if (Date.now() > deadline) { aborted.hit = true; return 0; }
+  
   const standPat = evaluate(state, aiSide);
   const sign = maximizing ? 1 : -1;
   const standPatScore = standPat * sign;
@@ -745,10 +841,16 @@ function quiescence(state, alpha, beta, aiSide, maximizing) {
 
   const currentSide = maximizing ? aiSide : opposite(aiSide);
   const moves = getAllValidMoves(state, currentSide).filter(m => m.captured || m.promotion);
+  
+  // Order captures by MVV-LVA for better pruning
+  const orderedMoves = orderMoves(moves, 0, null);
 
-  for (const move of moves) {
+  for (const move of orderedMoves) {
+    if (Date.now() > deadline) { aborted.hit = true; return alpha; }
+    
     const newState = applyMoveToState(state, move);
-    const score = -quiescence(newState, -beta, -alpha, aiSide, !maximizing);
+    const score = -quiescence(newState, -beta, -alpha, aiSide, !maximizing, deadline, aborted);
+    if (aborted.hit) return alpha;
     if (score >= beta) return beta;
     if (score > alpha) alpha = score;
   }
@@ -756,15 +858,16 @@ function quiescence(state, alpha, beta, aiSide, maximizing) {
   return alpha;
 }
 
-function minimax(state, depth, alpha, beta, aiSide, maximizing, deadline, aborted) {
+function minimax(state, depth, alpha, beta, aiSide, maximizing, deadline, aborted, plyFromRoot) {
   if (Date.now() > deadline) { aborted.hit = true; return 0; }
+  if (plyFromRoot === undefined) plyFromRoot = 0;
 
   const hash = computeHash(state);
   const ttEntry = ttProbe(hash, depth, alpha, beta);
   if (ttEntry) return ttEntry.score;
 
   if (depth === 0) {
-    return quiescence(state, alpha, beta, aiSide, maximizing);
+    return quiescence(state, alpha, beta, aiSide, maximizing, deadline, aborted);
   }
 
   const currentSide = maximizing ? aiSide : opposite(aiSide);
@@ -779,12 +882,53 @@ function minimax(state, depth, alpha, beta, aiSide, maximizing, deadline, aborte
   }
 
   let bestMove = moves[0];
+  const inCheck = isInCheck(state.board, currentSide);
+
+  // Check Extension: search deeper when in check (tactical positions)
+  const extensionDepth = inCheck ? 1 : 0;
+
+  // Null Move Pruning (NMP): skip a move and see if opponent still can't beat beta
+  // Only apply in non-PV nodes, not in check, and with sufficient depth
+  if (!inCheck && depth >= 3 && plyFromRoot > 0 && !maximizing) {
+    const R = 2 + Math.floor(depth / 4); // Adaptive reduction
+    const nullState = {
+      ...state,
+      turn: opposite(state.turn),
+      enPassantTarget: null,
+    };
+    const nullScore = -minimax(nullState, depth - 1 - R, -beta, -beta + 1, aiSide, true, deadline, aborted, plyFromRoot + 1);
+    if (aborted.hit) return 0;
+    if (nullScore >= beta) {
+      return beta; // Null move pruning cutoff
+    }
+  }
 
   if (maximizing) {
     let maxEval = -Infinity;
-    for (const move of moves) {
+    for (let i = 0; i < moves.length; i++) {
+      const move = moves[i];
       const newState = applyMoveToState(state, move);
-      const ev = minimax(newState, depth - 1, alpha, beta, aiSide, false, deadline, aborted);
+      
+      // Late Move Reductions (LMR): reduce depth for moves that are unlikely to be good
+      // Don't reduce: first move, captures, promotions, checks, or deep searches
+      let reduction = 0;
+      if (i >= 3 && depth >= 3 && !move.captured && !move.promotion && !inCheck) {
+        reduction = 1 + Math.floor(Math.log(depth) * Math.log(i) / 2);
+        reduction = Math.min(reduction, depth - 2);
+      }
+      
+      let ev;
+      if (reduction > 0) {
+        // Search with reduced depth first
+        ev = minimax(newState, depth - 1 - reduction, alpha, beta, aiSide, false, deadline, aborted, plyFromRoot + 1);
+        if (ev > alpha && !aborted.hit) {
+          // If reduced search suggests this might be good, re-search at full depth
+          ev = minimax(newState, depth - 1, alpha, beta, aiSide, false, deadline, aborted, plyFromRoot + 1);
+        }
+      } else {
+        ev = minimax(newState, depth - 1, alpha, beta, aiSide, false, deadline, aborted, plyFromRoot + 1);
+      }
+      
       if (aborted.hit) return 0;
       if (ev > maxEval) {
         maxEval = ev;
@@ -804,9 +948,27 @@ function minimax(state, depth, alpha, beta, aiSide, maximizing, deadline, aborte
     return maxEval;
   } else {
     let minEval = Infinity;
-    for (const move of moves) {
+    for (let i = 0; i < moves.length; i++) {
+      const move = moves[i];
       const newState = applyMoveToState(state, move);
-      const ev = minimax(newState, depth - 1, alpha, beta, aiSide, true, deadline, aborted);
+      
+      // Late Move Reductions for minimizing side
+      let reduction = 0;
+      if (i >= 3 && depth >= 3 && !move.captured && !move.promotion && !inCheck) {
+        reduction = 1 + Math.floor(Math.log(depth) * Math.log(i) / 2);
+        reduction = Math.min(reduction, depth - 2);
+      }
+      
+      let ev;
+      if (reduction > 0) {
+        ev = minimax(newState, depth - 1 - reduction, alpha, beta, aiSide, true, deadline, aborted, plyFromRoot + 1);
+        if (ev < beta && !aborted.hit) {
+          ev = minimax(newState, depth - 1, alpha, beta, aiSide, true, deadline, aborted, plyFromRoot + 1);
+        }
+      } else {
+        ev = minimax(newState, depth - 1, alpha, beta, aiSide, true, deadline, aborted, plyFromRoot + 1);
+      }
+      
       if (aborted.hit) return 0;
       if (ev < minEval) {
         minEval = ev;
@@ -834,6 +996,10 @@ function getBestMoveIterative(state, aiSide, maxDepth, timeLimit) {
   let bestMove = moves[0];
   let bestScore = -Infinity;
 
+  // Aspiration window parameters
+  const ASPIRATION_WINDOW = 50;
+  let aspirationWindow = ASPIRATION_WINDOW;
+
   for (let depth = 1; depth <= maxDepth; depth++) {
     let currentBest = null;
     let currentScore = -Infinity;
@@ -842,21 +1008,62 @@ function getBestMoveIterative(state, aiSide, maxDepth, timeLimit) {
     // Clear killer moves for this search
     for (let i = 0; i < MAX_DEPTH; i++) { killerMoves[i] = [null, null]; }
 
-    // Root search
-    for (const move of moves) {
-      const newState = applyMoveToState(state, move);
-      const score = minimax(newState, depth - 1, -Infinity, Infinity, aiSide, false, deadline, aborted);
-      if (aborted.hit) {
-        return currentBest || bestMove;
+    // Use aspiration window for depths >= 3
+    if (depth >= 3 && bestScore > -Infinity) {
+      let alpha = bestScore - aspirationWindow;
+      let beta = bestScore + aspirationWindow;
+      
+      // Search with aspiration window
+      for (const move of moves) {
+        const newState = applyMoveToState(state, move);
+        const score = minimax(newState, depth - 1, alpha, beta, aiSide, false, deadline, aborted, 0);
+        if (aborted.hit) {
+          return currentBest || bestMove;
+        }
+        if (score > currentScore) {
+          currentScore = score;
+          currentBest = move;
+        }
       }
-      if (score > currentScore) {
-        currentScore = score;
-        currentBest = move;
+
+      // If score is outside window, re-search with full window
+      if (currentScore <= alpha || currentScore >= beta) {
+        currentBest = null;
+        currentScore = -Infinity;
+        for (const move of moves) {
+          const newState = applyMoveToState(state, move);
+          const score = minimax(newState, depth - 1, -Infinity, Infinity, aiSide, false, deadline, aborted, 0);
+          if (aborted.hit) {
+            return currentBest || bestMove;
+          }
+          if (score > currentScore) {
+            currentScore = score;
+            currentBest = move;
+          }
+        }
+      }
+    } else {
+      // Root search without aspiration window for first depths
+      for (const move of moves) {
+        const newState = applyMoveToState(state, move);
+        const score = minimax(newState, depth - 1, -Infinity, Infinity, aiSide, false, deadline, aborted, 0);
+        if (aborted.hit) {
+          return currentBest || bestMove;
+        }
+        if (score > currentScore) {
+          currentScore = score;
+          currentBest = move;
+        }
       }
     }
 
     bestMove = currentBest;
     bestScore = currentScore;
+
+    // Adjust aspiration window based on score change
+    if (depth >= 3) {
+      aspirationWindow = Math.min(ASPIRATION_WINDOW + Math.abs(bestScore) / 10, 200);
+    }
 
     // Early exit if forced mate found
     if (bestScore >= 90000) break;

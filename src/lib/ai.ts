@@ -123,7 +123,103 @@ function countMaterial(state: GameState, side: Side): number {
 }
 
 function evaluate(state: GameState, aiSide: Side): number {
-  return countMaterial(state, aiSide) - countMaterial(state, opposite(aiSide));
+  let score = 0;
+  
+  // Center control bonus
+  const CENTER_SQUARES = [{x:3,y:3},{x:3,y:4},{x:4,y:3},{x:4,y:4}];
+  
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const piece = state.board[x][y];
+      if (!piece) continue;
+      
+      const val = PIECE_VALUES[piece.type];
+      const sign = piece.side === aiSide ? 1 : -1;
+      
+      // Material + PST
+      score += sign * (val + getPieceSquareValue(piece.type, x, y, piece.side));
+      
+      // Center control for pieces
+      if (piece.type !== 'pawn' && piece.type !== 'king') {
+        if (CENTER_SQUARES.some(sq => sq.x === x && sq.y === y)) {
+          score += sign * 15;
+        }
+      }
+      
+      // Pawn structure
+      if (piece.type === 'pawn') {
+        // Doubled pawns penalty
+        let sameFile = 0;
+        for (let ry = 0; ry < 8; ry++) {
+          const rp = state.board[x][ry];
+          if (rp && rp.type === 'pawn' && rp.side === piece.side && ry !== y) sameFile++;
+        }
+        score += sign * (-5 * sameFile);
+        
+        // Passed pawn bonus
+        let blocked = false;
+        for (let ry = y + (piece.side === 'white' ? 1 : -1); ry >= 0 && ry <= 7; ry += (piece.side === 'white' ? 1 : -1)) {
+          for (const dx2 of [-1, 0, 1]) {
+            const cx = x + dx2;
+            if (cx >= 0 && cx <= 7) {
+              const cp = state.board[cx][ry];
+              if (cp && cp.type === 'pawn' && cp.side !== piece.side) { blocked = true; break; }
+            }
+          }
+          if (blocked) break;
+        }
+        if (!blocked) {
+          const advancement = piece.side === 'white' ? y : 7 - y;
+          score += sign * (advancement * 5);
+        }
+      }
+      
+      // Bishop pair
+      if (piece.type === 'bishop') {
+        let bishopCount = 0;
+        for (let ry = 0; ry < 8; ry++) {
+          for (let rx = 0; rx < 8; rx++) {
+            const bp = state.board[rx][ry];
+            if (bp && bp.type === 'bishop' && bp.side === piece.side) bishopCount++;
+          }
+        }
+        if (bishopCount >= 2) score += sign * 25;
+      }
+      
+      // Rook on open file
+      if (piece.type === 'rook') {
+        let pawnsOnFile = 0;
+        for (let ry = 0; ry < 8; ry++) {
+          const rp = state.board[x][ry];
+          if (rp && rp.type === 'pawn') pawnsOnFile++;
+        }
+        if (pawnsOnFile === 0) score += sign * 20;
+        else if (pawnsOnFile === 1) score += sign * 10;
+      }
+      
+      // King safety
+      if (piece.type === 'king') {
+        let pawnShield = 0;
+        for (let dx2 = -1; dx2 <= 1; dx2++) {
+          for (let dy2 = -1; dy2 <= 1; dy2++) {
+            const kx = x + dx2, ky = y + (piece.side === 'white' ? 1 : -1);
+            if (kx >= 0 && kx <= 7 && ky >= 0 && ky <= 7) {
+              const kp = state.board[kx][ky];
+              if (kp && kp.type === 'pawn' && kp.side === piece.side) pawnShield++;
+            }
+          }
+        }
+        score += sign * (pawnShield * 8);
+      }
+    }
+  }
+  
+  // Mobility (count of legal moves)
+  const aiMoves = getAllValidMoves(state, aiSide).length;
+  const oppMoves = getAllValidMoves(state, opposite(aiSide)).length;
+  score += (aiMoves - oppMoves) * 3;
+  
+  return score;
 }
 
 function orderMoves(moves: Move[]): Move[] {

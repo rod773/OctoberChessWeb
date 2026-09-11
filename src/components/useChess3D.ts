@@ -783,7 +783,6 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
             e.group.rotation.copy(e.group.userData.baseRotation || new THREE.Euler());
             world.removeBody(e.body);
             e.body = null;
-            (window as any).__playChessSound?.();
           } else {
             const p = e.body.position, q = e.body.quaternion;
             e.group.position.set(p.x, p.y, p.z);

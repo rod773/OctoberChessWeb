@@ -302,6 +302,10 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
   // Stable callback ref — avoids stale closure in the pointer listener
   const clickRef = useRef<(p: Position) => void>(() => {});
 
+  // Audio refs
+  const moveSoundPoolRef = useRef<HTMLAudioElement[]>([]);
+  const audioUnlockedRef = useRef(false);
+
   // Reward tracking
   const [newlyUnlocked, setNewlyUnlocked] = useState<string[]>([]);
 
@@ -499,7 +503,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         const str  = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
         const nh   = [...hist, str];
         moveMesh(aiMove.from, aiMove.to, aiMove.castling);
-        new Audio('/ficha.mp3').play().catch(() => {});
+        if (audioUnlockedRef.current) (window as any).__playChessSound?.();
         gsRef.current   = next;
         histRef.current = nh;
         aiRef.current   = false;
@@ -537,7 +541,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     const str     = `${toAlgebraic(move.from)}${toAlgebraic(move.to)}`;
     const nh      = [...histRef.current, str];
     moveMesh(move.from, move.to, move.castling);
-    new Audio('/ficha.mp3').play().catch(() => {});
+    if (audioUnlockedRef.current) (window as any).__playChessSound?.();
     gsRef.current      = next;
     selRef.current     = null;
     vmRef.current      = [];
@@ -777,7 +781,9 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
           if (e.body.position.y <= .50 && Math.abs(e.body.velocity.y) < 1.5) {
             e.group.position.set(e.pos.x - 3.5, 0.08, 3.5 - e.pos.y);
             e.group.rotation.copy(e.group.userData.baseRotation || new THREE.Euler());
-            world.removeBody(e.body); e.body = null;
+            world.removeBody(e.body);
+            e.body = null;
+            (window as any).__playChessSound?.();
           } else {
             const p = e.body.position, q = e.body.quaternion;
             e.group.position.set(p.x, p.y, p.z);
@@ -810,6 +816,54 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     if (readyRef.current) refreshColors(selSq, vm);
   }, [selSq, vm, refreshColors]);
 
+  // ---- audio ----
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const POOL_SIZE = 8;
+    const pool: HTMLAudioElement[] = [];
+    for (let i = 0; i < POOL_SIZE; i++) {
+      const a = new Audio('/ficha.mp3');
+      a.preload = 'auto';
+      pool.push(a);
+    }
+    moveSoundPoolRef.current = pool;
+    let idx = 0;
+    let cascadeQueue: number[] = [];
+    let cascadeTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const processCascade = () => {
+      if (cascadeQueue.length === 0) { cascadeTimer = null; return; }
+      const delay = cascadeQueue.shift()!;
+      cascadeTimer = setTimeout(() => {
+        const a = pool[idx % POOL_SIZE];
+        a.currentTime = 0;
+        a.play().catch(() => {});
+        idx++;
+        processCascade();
+      }, delay);
+    };
+
+    (window as any).__playChessSound = (delayMs = 0) => {
+      cascadeQueue.push(delayMs);
+      if (!cascadeTimer) processCascade();
+    };
+
+    const unlock = () => {
+      if (audioUnlockedRef.current) return;
+      audioUnlockedRef.current = true;
+      const a = pool[0];
+      a.currentTime = 0;
+      a.play().catch(() => {});
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      if (cascadeTimer) clearTimeout(cascadeTimer);
+      moveSoundPoolRef.current = [];
+      delete (window as any).__playChessSound;
+    };
+  }, []);
+
   // ---- public API ----
   const handleNewGame = useCallback(() => {
     const fresh = createInitialState();
@@ -820,6 +874,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     setWinDismissed(false);
     syncUI(fresh, [], false, 'Your turn');
     spawnPieces(fresh, true);
+    if (audioUnlockedRef.current) (window as any).__playChessSound?.();
     applyBoardSkin();
     applySkinColors();
     if (timerHook) {

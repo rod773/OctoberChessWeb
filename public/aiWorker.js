@@ -724,19 +724,18 @@ function evaluate(state, aiSide) {
   if (aiKnights >= 2) score -= 10;
   if (oppKnights >= 2) score += 10;
 
-  // Mobility (count of legal moves) with piece activity bonus
-  const aiMoves = getAllValidMoves(state, aiSide);
-  const oppMoves = getAllValidMoves(state, opposite(aiSide));
-  score += (aiMoves.length - oppMoves.length) * 4; // Increased multiplier
-
-  // Piece coordination bonus: pieces controlling same squares
-  const aiCenterControl = aiMoves.filter(m => 
-    CENTER_SQUARES.some(sq => sq.x === m.to.x && sq.y === m.to.y)
-  ).length;
-  const oppCenterControl = oppMoves.filter(m => 
-    CENTER_SQUARES.some(sq => sq.x === m.to.x && sq.y === m.to.y)
-  ).length;
-  score += (aiCenterControl - oppCenterControl) * 3;
+  // Mobility (pseudo-legal move count — much cheaper than full legal move generation)
+  let aiMobility = 0, oppMobility = 0;
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const piece = state.board[x][y];
+      if (!piece) continue;
+      const moves = getRawMoves(state.board, { x, y }, piece.side, state.enPassantTarget, state.castlingRights);
+      if (piece.side === aiSide) aiMobility += moves.length;
+      else oppMobility += moves.length;
+    }
+  }
+  score += (aiMobility - oppMobility) * 2;
 
   // Rook on 7th rank bonus (endgame)
   if (endgame) {
@@ -1077,9 +1076,14 @@ function getBestMoveIterative(state, aiSide, maxDepth, timeLimit) {
 // ---------------------------------------------------------------------------
 
 self.onmessage = function (e) {
-  const { id, state, aiSide, depth, timeLimit } = e.data;
-  const maxDepth = depth != null ? depth : 3;
-  const limit = timeLimit != null ? timeLimit : 5000;
-  const move = getBestMoveIterative(state, aiSide, maxDepth, limit);
-  self.postMessage({ id, move });
+  try {
+    const { id, state, aiSide, depth, timeLimit } = e.data;
+    const maxDepth = depth != null ? depth : 3;
+    const limit = timeLimit != null ? timeLimit : 5000;
+    const move = getBestMoveIterative(state, aiSide, maxDepth, limit);
+    self.postMessage({ id, move });
+  } catch (err) {
+    console.error('AI worker error:', err);
+    self.postMessage({ id: e.data?.id, move: null });
+  }
 };

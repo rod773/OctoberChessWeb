@@ -491,33 +491,39 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
   const doAiMove = useCallback(async (gs: GameState, hist: string[]) => {
     aiRef.current = true;
     syncUI(gs, hist, true, 'AI thinking...');
-    const aiMove = await getBestMoveAsync(gs, 'black', DIFFICULTY_LEVELS[difficulty].depth, DIFFICULTY_LEVELS[difficulty].timeLimit);
-    if (aiMove) {
-      const next = applyMoveToState(gs, aiMove);
-      const str  = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
-      const nh   = [...hist, str];
-      moveMesh(aiMove.from, aiMove.to, aiMove.castling);
-      gsRef.current   = next;
-      histRef.current = nh;
-      aiRef.current   = false;
-      let st = 'Your turn';
-      if (isCheckmate(next, 'white')) {
-        st = 'Checkmate — AI wins!';
-      } else if (isStalemate(next, 'white')) {
-        st = 'Draw by stalemate';
-      } else if (isInCheck(next.board, 'white')) {
-        st = 'Check! Your turn';
+    try {
+      const aiMove = await getBestMoveAsync(gs, 'black', DIFFICULTY_LEVELS[difficulty].depth, DIFFICULTY_LEVELS[difficulty].timeLimit);
+      if (aiMove) {
+        const next = applyMoveToState(gs, aiMove);
+        const str  = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
+        const nh   = [...hist, str];
+        moveMesh(aiMove.from, aiMove.to, aiMove.castling);
+        gsRef.current   = next;
+        histRef.current = nh;
+        aiRef.current   = false;
+        let st = 'Your turn';
+        if (isCheckmate(next, 'white')) {
+          st = 'Checkmate — AI wins!';
+        } else if (isStalemate(next, 'white')) {
+          st = 'Draw by stalemate';
+        } else if (isInCheck(next.board, 'white')) {
+          st = 'Check! Your turn';
+        }
+        syncUI(next, nh, false, st);
+        if (timerHook && !st.includes('mate') && !st.includes('Draw')) {
+          timerHook.switchTurn('white');
+        } else if (timerHook && (st.includes('mate') || st.includes('Draw'))) {
+          timerHook.stopTimer();
+        }
+      } else {
+        aiRef.current = false;
+        syncUI(gs, hist, false, 'Draw — no moves');
+        if (timerHook) timerHook.stopTimer();
       }
-      syncUI(next, nh, false, st);
-      // Switch timer to white's turn after AI moves
-      if (timerHook && !st.includes('mate') && !st.includes('Draw')) {
-        timerHook.switchTurn('white');
-      } else if (timerHook && (st.includes('mate') || st.includes('Draw'))) {
-        timerHook.stopTimer();
-      }
-    } else {
+    } catch (err) {
+      console.error('AI move failed:', err);
       aiRef.current = false;
-      syncUI(gs, hist, false, 'Draw — no moves');
+      syncUI(gs, hist, false, 'Error — AI failed. Try again.');
       if (timerHook) timerHook.stopTimer();
     }
   }, [syncUI, moveMesh, difficulty, timerHook]);

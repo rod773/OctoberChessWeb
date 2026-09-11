@@ -87,6 +87,8 @@ export default function ChessScene3D() {
     setDifficulty,
     newlyUnlocked,
     clearNewlyUnlocked,
+    winDismissed,
+    dismissWin,
   } = useChess3D(timerHook);
 
   const activeSide = isThinking ? 'black' : gameStatus === 'Your turn' ? 'white' : null;
@@ -312,12 +314,12 @@ export default function ChessScene3D() {
       </div>
 
       {/* Win message with reward notification */}
-      {(gameStatus.includes('Congratulations') || timerHook.timerExpiredSide) && (
+      {!winDismissed && (gameStatus.includes('Congratulations') || timerHook.timerExpiredSide) && (
         <WinMessage
           isTimeout={!!timerHook.timerExpiredSide}
           loser={timerHook.timerExpiredSide}
           newlyUnlocked={newlyUnlocked}
-          onDismiss={clearNewlyUnlocked}
+          onDismiss={() => { dismissWin(); clearNewlyUnlocked(); }}
         />
       )}
     </div>

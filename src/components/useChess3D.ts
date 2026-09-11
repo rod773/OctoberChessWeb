@@ -311,6 +311,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
   const [vm, setVm]                 = useState<Position[]>([]);
   const [isThinking, setIsThinking] = useState(false);
   const [status, setStatus]         = useState('Your turn');
+  const [winDismissed, setWinDismissed] = useState(false);
   const [history, setHistory]       = useState<string[]>([]);
   const [difficulty, setDifficultyState] = useState<number>(() => {
     if (typeof window !== 'undefined') {
@@ -814,6 +815,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     aiRef.current = false; histRef.current = [];
     clearHL(); refreshColors(null, []);
     setNewlyUnlocked([]);
+    setWinDismissed(false);
     syncUI(fresh, [], false, 'Your turn');
     spawnPieces(fresh, true);
     applyBoardSkin();
@@ -841,5 +843,6 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     canvasRef, gameStatus: status, isThinking, moveHistory: history,
     gameState, handleNewGame, handleUndo, difficulty, setDifficulty,
     newlyUnlocked, clearNewlyUnlocked: () => setNewlyUnlocked([]),
+    winDismissed, dismissWin: () => setWinDismissed(true),
   };
 }

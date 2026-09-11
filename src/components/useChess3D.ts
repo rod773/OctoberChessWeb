@@ -499,6 +499,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         const str  = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
         const nh   = [...hist, str];
         moveMesh(aiMove.from, aiMove.to, aiMove.castling);
+        new Audio('/ficha.mp3').play().catch(() => {});
         gsRef.current   = next;
         histRef.current = nh;
         aiRef.current   = false;
@@ -536,6 +537,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     const str     = `${toAlgebraic(move.from)}${toAlgebraic(move.to)}`;
     const nh      = [...histRef.current, str];
     moveMesh(move.from, move.to, move.castling);
+    new Audio('/ficha.mp3').play().catch(() => {});
     gsRef.current      = next;
     selRef.current     = null;
     vmRef.current      = [];

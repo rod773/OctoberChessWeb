@@ -848,30 +848,36 @@ function evaluate(state, aiSide) {
   if (aiBishops >= 2) egScore += 50;
   if (oppBishops >= 2) egScore -= 50;
 
-  // Mobility (number of pseudo-legal moves difference)
+  // Mobility (number of pseudo-legal moves difference) - moderate weight
   const aiMobility = countMobility(state.board, aiSide, state.enPassantTarget, state.castlingRights);
   const oppMobility = countMobility(state.board, aiSide === 'white' ? 'black' : 'white', state.enPassantTarget, state.castlingRights);
-  mgScore += (aiMobility - oppMobility) * 8;
-  egScore += (aiMobility - oppMobility) * 5;
+  mgScore += (aiMobility - oppMobility) * 3;
+  egScore += (aiMobility - oppMobility) * 2;
+
+  // Hanging pieces penalty (pieces that can be captured for free)
+  const aiHanging = countHangingPieces(state.board, aiSide);
+  const oppHanging = countHangingPieces(state.board, aiSide === 'white' ? 'black' : 'white');
+  mgScore += (oppHanging - aiHanging) * 25;
+  egScore += (oppHanging - aiHanging) * 30;
 
   // Tempo bonus (small advantage for side to move)
-  mgScore += 15;
-  egScore += 15;
+  mgScore += 10;
+  egScore += 10;
 
-  // Center control bonus
+  // Center control bonus - modest weight
   const centerSquares = [{x:3,y:3},{x:3,y:4},{x:4,y:3},{x:4,y:4}];
   const extendedCenter = [{x:2,y:2},{x:2,y:3},{x:2,y:4},{x:2,y:5},
                           {x:3,y:2},{x:3,y:5},{x:4,y:2},{x:4,y:5},
                           {x:5,y:2},{x:5,y:3},{x:5,y:4},{x:5,y:5}];
   for (const sq of centerSquares) {
     const p = state.board[sq.x][sq.y];
-    if (p && p.side === aiSide) mgScore += 10;
-    else if (p && p.side !== aiSide) mgScore -= 10;
+    if (p && p.side === aiSide) mgScore += 5;
+    else if (p && p.side !== aiSide) mgScore -= 5;
   }
   for (const sq of extendedCenter) {
     const p = state.board[sq.x][sq.y];
-    if (p && p.side === aiSide) mgScore += 3;
-    else if (p && p.side !== aiSide) mgScore -= 3;
+    if (p && p.side === aiSide) mgScore += 2;
+    else if (p && p.side !== aiSide) mgScore -= 2;
   }
 
   // Tapered evaluation
@@ -966,6 +972,79 @@ function countMobility(board, side, enPassantTarget, castlingRights) {
     }
   }
   return count;
+}
+
+function countHangingPieces(board, side) {
+  const PIECE_VALUES = { pawn: 100, knight: 320, bishop: 330, rook: 500, queen: 900, king: 0 };
+  let hanging = 0;
+  const oppSide = side === 'white' ? 'black' : 'white';
+  
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const piece = board[x][y];
+      if (!piece || piece.side !== side || piece.type === 'king') continue;
+      
+      // Check if this piece is attacked by any opponent piece
+      let isAttacked = false;
+      let minAttackerValue = Infinity;
+      
+      for (let ay = 0; ay < 8; ay++) {
+        for (let ax = 0; ax < 8; ax++) {
+          const attacker = board[ax][ay];
+          if (!attacker || attacker.side !== oppSide) continue;
+          
+          // Can this attacker reach the piece?
+          const attacks = getRawMoves(board, { x: ax, y: ay }, oppSide, null, {
+            whiteKingside: false, whiteQueenside: false,
+            blackKingside: false, blackQueenside: false,
+          });
+          
+          if (attacks.some(m => m.to.x === x && m.to.y === y)) {
+            isAttacked = true;
+            const attackerValue = PIECE_VALUES[attacker.type];
+            if (attackerValue < minAttackerValue) {
+              minAttackerValue = attackerValue;
+            }
+          }
+        }
+      }
+      
+      if (!isAttacked) continue;
+      
+      // Check if this piece is defended by any friendly piece
+      let isDefended = false;
+      let minDefenderValue = Infinity;
+      
+      for (let dy = 0; dy < 8; dy++) {
+        for (let dx = 0; dx < 8; dx++) {
+          const defender = board[dx][dy];
+          if (!defender || defender.side !== side) continue;
+          
+          const defends = getRawMoves(board, { x: dx, y: dy }, side, null, {
+            whiteKingside: false, whiteQueenside: false,
+            blackKingside: false, blackQueenside: false,
+          });
+          
+          if (defends.some(m => m.to.x === x && m.to.y === y)) {
+            isDefended = true;
+            const defenderValue = PIECE_VALUES[defender.type];
+            if (defenderValue < minDefenderValue) {
+              minDefenderValue = defenderValue;
+            }
+          }
+        }
+      }
+      
+      // Piece is hanging if:
+      // 1. Attacked but not defended at all, OR
+      // 2. Attacked by a cheaper piece than the cheapest defender
+      if (!isDefended || minAttackerValue < minDefenderValue) {
+        hanging += PIECE_VALUES[piece.type];
+      }
+    }
+  }
+  
+  return hanging;
 }
 
 // ---------------------------------------------------------------------------

@@ -598,9 +598,6 @@ const PST_EG = {
   ],
 };
 
-const PIECE_TYPE_INDEX = { pawn: 0, knight: 1, bishop: 2, rook: 3, queen: 4, king: 5 };
-const SIDE_INDEX = { white: 0, black: 1 };
-
 function getPhase(state) {
   let phase = 0;
   for (let y = 0; y < 8; y++) {

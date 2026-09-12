@@ -13,21 +13,21 @@ import {
 import { getBestMoveAsync } from '@/lib/aiWorkerClient';
 import { preloadPieceModels } from '@/lib/gltfLoader';
 import { recordWin, getEquippedSkin } from '@/lib/rewards';
+import { recordGameResult, getAISkillMultiplier } from '@/lib/learning';
 import type useGameTimer from './useGameTimer';
 
 export const DIFFICULTY_LEVELS = [
-  { label: 'Fool (3 plies)',         depth: 3,  timeLimit: 1500  },
-  { label: 'Very Easy (4 plies)',    depth: 4,  timeLimit: 3000  },
-  { label: 'Easy (5 plies)',         depth: 5,  timeLimit: 5000  },
-  { label: 'Medium (6 plies)',       depth: 6,  timeLimit: 8000  },
-  { label: 'Hard (7 plies)',         depth: 7,  timeLimit: 15000 },
-  { label: 'Harder (8 plies)',       depth: 8,  timeLimit: 25000 },
-  { label: 'Challenging (9 plies)',  depth: 9,  timeLimit: 35000 },
-  { label: 'Expert (10 plies)',      depth: 10, timeLimit: 50000 },
-  { label: 'Master (11 plies)',      depth: 11, timeLimit: 75000 },
-  { label: 'Grandmaster (12 plies)', depth: 12, timeLimit: 120000 },
-  { label: 'Legend (14 plies)',      depth: 14, timeLimit: 180000 },
-  { label: 'Immortal (16 plies)',    depth: 16, timeLimit: 300000 },
+  { label: 'Beginner (4 plies)',      depth: 4,  timeLimit: 2000  },
+  { label: 'Easy (5 plies)',          depth: 5,  timeLimit: 4000  },
+  { label: 'Medium (6 plies)',        depth: 6,  timeLimit: 8000  },
+  { label: 'Hard (7 plies)',          depth: 7,  timeLimit: 15000 },
+  { label: 'Expert (8 plies)',        depth: 8,  timeLimit: 25000 },
+  { label: 'Master (9 plies)',        depth: 9,  timeLimit: 40000 },
+  { label: 'Grandmaster (10 plies)',  depth: 10, timeLimit: 60000 },
+  { label: 'Champion (11 plies)',     depth: 11, timeLimit: 90000 },
+  { label: 'Legend (12 plies)',       depth: 12, timeLimit: 150000 },
+  { label: 'Immortal (14 plies)',     depth: 14, timeLimit: 240000 },
+  { label: 'God (16 plies)',          depth: 16, timeLimit: 360000 },
 ] as const;
 
 const DEFAULT_DIFFICULTY = 3;
@@ -461,7 +461,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
   }, []);
 
   // ---- move a single piece on the board ----
-  const moveMesh = useCallback((from: Position, to: Position, castling?: 'kingside' | 'queenside') => {
+  const moveMesh = useCallback((from: Position, to: Position, castling?: 'kingside' | 'queenside', promotion?: string) => {
     // remove captured piece if any
     const cap = piecesRef.current.find(p => p.pos.x === to.x && p.pos.y === to.y);
     if (cap) {
@@ -476,6 +476,27 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
       src.pos = { x: to.x, y: to.y };
       src.group.position.set(to.x - 3.5, 0.08, 3.5 - to.y);
       src.group.rotation.copy(src.group.userData.baseRotation || new THREE.Euler());
+      // Handle promotion: replace pawn mesh with promoted piece mesh
+      if (promotion) {
+        const gs = gsRef.current;
+        const side = gs.board[to.x][to.y]?.side || 'white';
+        const model = loadedModelsRef.current.get(`${promotion}_${side}`);
+        const newGroup = model
+          ? model.clone(true)
+          : makePieceMesh(promotion, side);
+        newGroup.userData.baseRotation = new THREE.Euler();
+        if (model) {
+          newGroup.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              (child as THREE.Mesh).material = makeMat(side);
+            }
+          });
+        }
+        newGroup.position.set(to.x - 3.5, 0.08, 3.5 - to.y);
+        sceneRef.current?.remove(src.group);
+        sceneRef.current?.add(newGroup);
+        src.group = newGroup;
+      }
     }
     // move rook for castling
     if (castling) {
@@ -497,12 +518,12 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     aiRef.current = true;
     syncUI(gs, hist, true, 'AI thinking...');
     try {
-      const aiMove = await getBestMoveAsync(gs, 'black', DIFFICULTY_LEVELS[difficulty].depth, DIFFICULTY_LEVELS[difficulty].timeLimit);
+      const aiMove = await getBestMoveAsync(gs, 'black', DIFFICULTY_LEVELS[difficulty].depth, DIFFICULTY_LEVELS[difficulty].timeLimit, getAISkillMultiplier());
       if (aiMove) {
         const next = applyMoveToState(gs, aiMove);
         const str  = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
         const nh   = [...hist, str];
-        moveMesh(aiMove.from, aiMove.to, aiMove.castling);
+        moveMesh(aiMove.from, aiMove.to, aiMove.castling, aiMove.promotion);
         if (audioUnlockedRef.current) (window as any).__playChessSound?.();
         gsRef.current   = next;
         histRef.current = nh;
@@ -510,8 +531,15 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         let st = 'Your turn';
         if (isCheckmate(next, 'white')) {
           st = 'Checkmate — AI wins!';
+          // Learning: record loss and auto-adjust difficulty
+          const newDiff = recordGameResult('loss', difficulty);
+          if (newDiff !== difficulty) {
+            setDifficulty(newDiff);
+          }
         } else if (isStalemate(next, 'white')) {
           st = 'Draw by stalemate';
+          // Learning: record draw
+          recordGameResult('draw', difficulty);
         } else if (isInCheck(next.board, 'white')) {
           st = 'Check! Your turn';
         }
@@ -523,6 +551,8 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         }
       } else {
         aiRef.current = false;
+        // Learning: record draw
+        recordGameResult('draw', difficulty);
         syncUI(gs, hist, false, 'Draw — no moves');
         if (timerHook) timerHook.stopTimer();
       }
@@ -540,7 +570,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     const next    = applyMoveToState(gs, move);
     const str     = `${toAlgebraic(move.from)}${toAlgebraic(move.to)}`;
     const nh      = [...histRef.current, str];
-    moveMesh(move.from, move.to, move.castling);
+    moveMesh(move.from, move.to, move.castling, move.promotion);
     if (audioUnlockedRef.current) (window as any).__playChessSound?.();
     gsRef.current      = next;
     selRef.current     = null;
@@ -553,11 +583,18 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
       // Record win for rewards
       const unlocked = recordWin(difficulty);
       if (unlocked.length > 0) setNewlyUnlocked(unlocked);
+      // Learning: record win and auto-adjust difficulty
+      const newDiff = recordGameResult('win', difficulty);
+      if (newDiff !== difficulty) {
+        setDifficulty(newDiff);
+      }
       syncUI(next, nh, false, 'Congratulations! You win by checkmate!');
       if (timerHook) timerHook.stopTimer();
       return;
     }
     if (isStalemate(next, 'black')) {
+      // Learning: record draw
+      recordGameResult('draw', difficulty);
       syncUI(next, nh, false, 'Draw by stalemate');
       if (timerHook) timerHook.stopTimer();
       return;

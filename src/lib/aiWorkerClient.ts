@@ -56,10 +56,11 @@ export function getBestMoveAsync(
   aiSide: Side,
   depth: number = 3,
   timeLimit: number = 5000,
+  skillMultiplier: number = 1.0,
 ): Promise<Move | null> {
   return new Promise((resolve, reject) => {
     const id = nextId++;
     pending.set(id, { resolve, reject });
-    getWorker().postMessage({ id, state, aiSide, depth, timeLimit });
+    getWorker().postMessage({ id, state, aiSide, depth, timeLimit, skillMultiplier });
   });
 }

@@ -21,6 +21,9 @@
 
 'use strict';
 
+// Skill multiplier (updated by learning system)
+let SKILL_MULTIPLIER = 1.0;
+
 // ---------------------------------------------------------------------------
 // Engine helpers (ported from src/lib/engine.ts)
 // ---------------------------------------------------------------------------
@@ -824,17 +827,17 @@ function evaluate(state, aiSide) {
   // King safety: pawn shield
   const aiKingShield = countPawnShield(state.board, aiKingX, aiKingY, aiSide);
   const oppKingShield = countPawnShield(state.board, oppKingX, oppKingY, aiSide === 'white' ? 'black' : 'white');
-  mgScore += (aiKingShield - oppKingShield) * 15;
+  mgScore += (aiKingShield - oppKingShield) * 20;
 
   // King safety: open files near king
   const aiKingOpenFiles = countOpenFilesNearKing(state.board, aiKingX, aiSide);
   const oppKingOpenFiles = countOpenFilesNearKing(state.board, oppKingX, aiSide === 'white' ? 'black' : 'white');
-  mgScore -= (aiKingOpenFiles - oppKingOpenFiles) * 20;
+  mgScore -= (aiKingOpenFiles - oppKingOpenFiles) * 25;
 
   // King safety: attack units (enemy pieces pointing at king zone)
   const aiAttackUnits = countAttackUnits(state.board, aiKingX, aiKingY, aiSide === 'white' ? 'black' : 'white');
   const oppAttackUnits = countAttackUnits(state.board, oppKingX, oppKingY, aiSide);
-  mgScore -= (aiAttackUnits - oppAttackUnits) * 8;
+  mgScore -= (aiAttackUnits - oppAttackUnits) * 10;
 
   // Space advantage (squares controlled in enemy territory)
   const aiSpace = countSpace(state.board, aiSide);
@@ -845,14 +848,37 @@ function evaluate(state, aiSide) {
   if (aiBishops >= 2) egScore += 50;
   if (oppBishops >= 2) egScore -= 50;
 
+  // Mobility (number of pseudo-legal moves difference)
+  const aiMobility = countMobility(state.board, aiSide, state.enPassantTarget, state.castlingRights);
+  const oppMobility = countMobility(state.board, aiSide === 'white' ? 'black' : 'white', state.enPassantTarget, state.castlingRights);
+  mgScore += (aiMobility - oppMobility) * 8;
+  egScore += (aiMobility - oppMobility) * 5;
+
   // Tempo bonus (small advantage for side to move)
-  mgScore += 10;
-  egScore += 10;
+  mgScore += 15;
+  egScore += 15;
+
+  // Center control bonus
+  const centerSquares = [{x:3,y:3},{x:3,y:4},{x:4,y:3},{x:4,y:4}];
+  const extendedCenter = [{x:2,y:2},{x:2,y:3},{x:2,y:4},{x:2,y:5},
+                          {x:3,y:2},{x:3,y:5},{x:4,y:2},{x:4,y:5},
+                          {x:5,y:2},{x:5,y:3},{x:5,y:4},{x:5,y:5}];
+  for (const sq of centerSquares) {
+    const p = state.board[sq.x][sq.y];
+    if (p && p.side === aiSide) mgScore += 10;
+    else if (p && p.side !== aiSide) mgScore -= 10;
+  }
+  for (const sq of extendedCenter) {
+    const p = state.board[sq.x][sq.y];
+    if (p && p.side === aiSide) mgScore += 3;
+    else if (p && p.side !== aiSide) mgScore -= 3;
+  }
 
   // Tapered evaluation
   const phase = getPhase(state);
   const finalScore = Math.round(mgScore * phase + egScore * (1 - phase));
-  return finalScore;
+  // Apply skill multiplier to make AI stronger with experience
+  return Math.round(finalScore * SKILL_MULTIPLIER);
 }
 
 function countPawnShield(board, kx, ky, side) {
@@ -926,6 +952,20 @@ function countSpace(board, side) {
     if (y === endRank) break;
   }
   return space;
+}
+
+function countMobility(board, side, enPassantTarget, castlingRights) {
+  let count = 0;
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const piece = board[x][y];
+      if (piece && piece.side === side) {
+        const moves = getRawMoves(board, { x, y }, side, enPassantTarget, castlingRights);
+        count += moves.length;
+      }
+    }
+  }
+  return count;
 }
 
 // ---------------------------------------------------------------------------
@@ -1165,13 +1205,16 @@ function minimax(state, depth, alpha, beta, aiSide, maximizing, deadline, aborte
   }
 }
 
-function getBestMoveIterative(state, aiSide, maxDepth, timeLimit) {
+function getBestMoveIterative(state, aiSide, maxDepth, timeLimit, skillMultiplier) {
   const deadline = Date.now() + timeLimit;
   const moves = orderMoves(getAllValidMoves(state, aiSide), 0, null);
   if (moves.length === 0) return null;
 
   let bestMove = moves[0];
   let bestScore = -Infinity;
+
+  // Apply skill multiplier to make AI stronger with experience
+  SKILL_MULTIPLIER = skillMultiplier || 1.0;
 
   // Aspiration window parameters
   const ASPIRATION_WINDOW = 50;
@@ -1255,10 +1298,11 @@ function getBestMoveIterative(state, aiSide, maxDepth, timeLimit) {
 
 self.onmessage = function (e) {
   try {
-    const { id, state, aiSide, depth, timeLimit } = e.data;
+    const { id, state, aiSide, depth, timeLimit, skillMultiplier } = e.data;
     const maxDepth = depth != null ? depth : 3;
     const limit = timeLimit != null ? timeLimit : 5000;
-    const move = getBestMoveIterative(state, aiSide, maxDepth, limit);
+    const skill = skillMultiplier != null ? skillMultiplier : 1.0;
+    const move = getBestMoveIterative(state, aiSide, maxDepth, limit, skill);
     self.postMessage({ id, move });
   } catch (err) {
     console.error('AI worker error:', err);

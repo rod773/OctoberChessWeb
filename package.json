@@ -9,6 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@chess-lib/core": "^0.1.2",
     "cannon-es": "0.20.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

@@ -1,3 +1,5 @@
+import type { Game } from '@chess-lib/core';
+
 export type Side = 'white' | 'black';
 
 export type PieceType = 'king' | 'queen' | 'rook' | 'bishop' | 'knight' | 'pawn';
@@ -33,4 +35,5 @@ export interface GameState {
     blackQueenside: boolean;
   };
   enPassantTarget: Position | null;
+  _game: Game;
 }

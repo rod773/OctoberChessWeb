@@ -12,6 +12,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@chess-lib/core@npm:^0.1.2":
+  version: 0.1.2
+  resolution: "@chess-lib/core@npm:0.1.2"
+  checksum: 10c0/85b4ef8e906f5d1937656059c90983283380c287408eea9675fc860e438c88e426a72e3ecc77cbd8508e87f227fca90ec9eccfa0440f2585410ba3bc82ffbbe0
+  languageName: node
+  linkType: hard
+
 "@dimforge/rapier3d-compat@npm:~0.12.0":
   version: 0.12.0
   resolution: "@dimforge/rapier3d-compat@npm:0.12.0"
@@ -948,6 +955,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "october-chess-web@workspace:."
   dependencies:
+    "@chess-lib/core": "npm:^0.1.2"
     "@types/node": "npm:20.10.0"
     "@types/react": "npm:18.2.39"
     "@types/react-dom": "npm:18.2.17"

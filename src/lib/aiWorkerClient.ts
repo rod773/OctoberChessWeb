@@ -56,6 +56,7 @@ export function getBestMoveAsync(
   return new Promise((resolve, reject) => {
     const id = nextId++;
     pending.set(id, { resolve, reject });
-    getWorker().postMessage({ id, state, aiSide, depth, timeLimit, skillMultiplier });
+    const { _game, ...serializableState } = state;
+    getWorker().postMessage({ id, state: serializableState, aiSide, depth, timeLimit, skillMultiplier });
   });
 }

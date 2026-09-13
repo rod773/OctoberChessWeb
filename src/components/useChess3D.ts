@@ -540,7 +540,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
           st = 'Draw by stalemate';
           // Learning: record draw
           recordGameResult('draw', difficulty);
-        } else if (isInCheck(next.board, 'white')) {
+        } else if (isInCheck(next, 'white')) {
           st = 'Check! Your turn';
         }
         syncUI(next, nh, false, st);
@@ -598,7 +598,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
       if (timerHook) timerHook.stopTimer();
       return;
     }
-    const st = isInCheck(next.board, 'black') ? 'Check! AI thinking...' : 'AI thinking...';
+    const st = isInCheck(next, 'black') ? 'Check! AI thinking...' : 'AI thinking...';
     syncUI(next, nh, false, st);
     // Switch timer to black's turn after player moves
     if (timerHook) timerHook.switchTurn('black');

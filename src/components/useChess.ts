@@ -33,7 +33,7 @@ export default function useChess() {
         status = 'Checkmate - AI wins!';
       } else if (isStalemate(aiState, 'white')) {
         status = 'Draw by stalemate';
-      } else if (isInCheck(aiState.board, 'white')) {
+      } else if (isInCheck(aiState, 'white')) {
         status = 'Check! Your turn';
       }
       setGameStatus(status);
@@ -62,7 +62,7 @@ export default function useChess() {
       setGameStatus('Draw by stalemate');
       return;
     }
-    if (isInCheck(newState.board, 'black')) {
+    if (isInCheck(newState, 'black')) {
       setGameStatus('Check! AI thinking...');
     } else {
       setGameStatus('AI thinking...');

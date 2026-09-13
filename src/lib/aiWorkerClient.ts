@@ -26,8 +26,9 @@ function getWorker(): Worker {
   // Use the TeaVM-compiled Java chess engine worker
   worker = new Worker('/javaChessWorker.js');
 
-  worker.onmessage = (e: MessageEvent<{ id: number; move: Move | null }>) => {
-    const { id, move } = e.data;
+  worker.onmessage = (e: MessageEvent<{ id: number; move: Move | null; error?: string }>) => {
+    const { id, move, error } = e.data;
+    if (error) console.error('Worker error:', error);
     const req = pending.get(id);
     if (req) {
       pending.delete(id);

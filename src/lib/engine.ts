@@ -378,11 +378,28 @@ export function getValidMoves(state: GameState, pos: Position): Move[] {
   if (!piece || piece.side !== state.turn) return [];
 
   const rawMoves = getRawMoves(state.board, pos, piece.side, state.enPassantTarget, state.castlingRights);
-
-  return rawMoves.filter(move => {
+  const filtered = rawMoves.filter(move => {
     const newBoard = applyMove(state.board, move);
     return !isInCheck(newBoard, piece.side);
   });
+
+  if ((piece.type === 'knight' || piece.type === 'queen') && rawMoves.length > 0 && filtered.length === 0) {
+    const kingPos = findKing(state.board, piece.side);
+    const kingInCheck = kingPos ? isInCheck(state.board, piece.side) : false;
+    console.log(`[CHESS BUG] Knight at ${pos.x},${pos.y} (${piece.side}): rawMoves=${rawMoves.length}, filtered=0, kingAt=${kingPos?.x},${kingPos?.y}, kingInCheck=${kingInCheck}`);
+    console.log(`[CHESS BUG] Raw move targets:`, rawMoves.map(m => `${m.to.x},${m.to.y}`));
+    for (const move of rawMoves) {
+      const newBoard = applyMove(state.board, move);
+      const checkAfter = isInCheck(newBoard, piece.side);
+      if (checkAfter) {
+        const kp = findKing(newBoard, piece.side);
+        const attackers = kp ? findAttackers(newBoard, kp, opposite(piece.side)) : [];
+        console.log(`[CHESS BUG]   Move to ${move.to.x},${move.to.y}: kingInCheck=${checkAfter}, kingAt=${kp?.x},${kp?.y}, attackers=`, attackers.map(a => `${a.piece.type}@${a.pos.x},${a.pos.y}`));
+      }
+    }
+  }
+
+  return filtered;
 }
 
 export function getAllValidMoves(state: GameState, side: Side): Move[] {
@@ -399,6 +416,24 @@ export function getAllValidMoves(state: GameState, side: Side): Move[] {
   }
 
   return moves;
+}
+
+function findAttackers(board: (Piece | null)[][], target: Position, attackerSide: Side): { piece: Piece; pos: Position }[] {
+  const attackers: { piece: Piece; pos: Position }[] = [];
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const piece = board[x][y];
+      if (piece && piece.side === attackerSide) {
+        const moves = getRawMoves(board, { x, y }, attackerSide, null, {
+          whiteKingside: false, whiteQueenside: false, blackKingside: false, blackQueenside: false
+        });
+        if (moves.some(m => m.to.x === target.x && m.to.y === target.y)) {
+          attackers.push({ piece, pos: { x, y } });
+        }
+      }
+    }
+  }
+  return attackers;
 }
 
 export function isCheckmate(state: GameState, side: Side): boolean {

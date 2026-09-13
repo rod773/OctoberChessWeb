@@ -6,8 +6,8 @@
 var W = 1, B = -1;
 function opp(s) { return s === W ? B : W; }
 var PVAL = { Pawn: 100, Knight: 320, Bishop: 330, Rook: 500, Queen: 900, King: 20000 };
-// Java weights: material=1.0, safety=1.0, mobility=0.1 (approximate from default config)
-var W_MATERIAL = 1.0, W_SAFETY = 1.0, W_MOBILITY = 0.1;
+// Java weights: material=1.0, safety=0.0, mobility=0.1 (matches ChessEngine.java default)
+var W_MATERIAL = 1.0, W_SAFETY = 0.0, W_MOBILITY = 0.1;
 
 function mkP(n, s) {
   if (n === 'Pawn') return new Pawn(s); if (n === 'Knight') return new Knight(s);
@@ -357,7 +357,7 @@ function countMoves(b, side) {
   return count;
 }
 
-function evaluate(b, side) {
+function evaluate(b, side, skillMul) {
   // Material (matches Java Minimax.materialValue)
   var material = 0;
   for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) {
@@ -373,7 +373,7 @@ function evaluate(b, side) {
   // Mobility (matches Java Minimax.mobilityValue: our moves - opp moves)
   var mobility = countMoves(b, side) - countMoves(b, opp(side));
 
-  return material * W_MATERIAL + safety * W_SAFETY + mobility * W_MOBILITY;
+  return material * W_MATERIAL + safety * W_SAFETY + mobility * W_MOBILITY * skillMul;
 }
 
 function countKingMobility(b, kx, ky, side) {
@@ -391,13 +391,13 @@ function countKingMobility(b, kx, ky, side) {
 // ---- Search (matching Java Minimax.search exactly) ----
 var _dl = 0, _to = false, _nd = 0;
 
-function ab(b, depth, side, alpha, beta) {
+function ab(b, depth, side, alpha, beta, skillMul) {
   _nd++;
   if ((_nd & 4095) === 0 && Date.now() >= _dl) { _to = true; return alpha; }
   var moves = genMoves(b, side);
   // Java: returns alpha (best) when no moves — no special checkmate handling in search
   if (moves.length === 0) return alpha;
-  if (depth <= 0) return evaluate(b, side);
+  if (depth <= 0) return evaluate(b, side, skillMul);
   // MVV-LVA move ordering for better pruning
   moves.sort(function(a, c) {
     return (c.capName ? PVAL[c.capName] : 0) - (a.capName ? PVAL[a.capName] : 0);
@@ -407,7 +407,7 @@ function ab(b, depth, side, alpha, beta) {
     var m = moves[i];
     var u = b.make(m.fx, m.fy, m.tx, m.ty, m.epX, m.epY, m.promo);
     // Java line 148: -search(..., -beta, -best) — uses -best not -alpha
-    var val = -ab(b, depth - 1, opp(side), -beta, -best);
+    var val = -ab(b, depth - 1, opp(side), -beta, -best, skillMul);
     b.unmake(u);
     if (_to) return best;
     if (val > best) best = val;
@@ -418,7 +418,7 @@ function ab(b, depth, side, alpha, beta) {
 }
 
 // ---- Iterative deepening root search (matching Java Minimax.takeTurn) ----
-function searchRoot(b, side, maxDepth, timeMs) {
+function searchRoot(b, side, maxDepth, timeMs, skillMul) {
   _dl = Date.now() + timeMs; _to = false; _nd = 0;
   var allMoves = genMoves(b, side);
   if (allMoves.length === 0) return null;
@@ -435,7 +435,7 @@ function searchRoot(b, side, maxDepth, timeMs) {
       var m = allMoves[i];
       var u = b.make(m.fx, m.fy, m.tx, m.ty, m.epX, m.epY, m.promo);
       // Java line 110: search(..., NEGATIVE_INFINITY, beta)
-      var val = -ab(b, depth - 1, opp(side), -Infinity, -bestScore);
+      var val = -ab(b, depth - 1, opp(side), -Infinity, -bestScore, skillMul);
       b.unmake(u);
       if (_to) break;
       if (val > bestScore) { bestScore = val; curBest = m; }
@@ -467,7 +467,8 @@ self.onmessage = function(e) {
     }
 
     var side = data.aiSide === 'white' ? W : B;
-    var best = searchRoot(board, side, data.depth || 4, data.timeLimit || 5000);
+    var skillMul = data.skillMultiplier || 1.0;
+    var best = searchRoot(board, side, data.depth || 4, data.timeLimit || 5000, skillMul);
 
     if (!best) { self.postMessage({ id: id, move: null }); return; }
     var move = { from: { x: best.fx, y: best.fy }, to: { x: best.tx, y: best.ty } };

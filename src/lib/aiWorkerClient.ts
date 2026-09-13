@@ -1,16 +1,12 @@
 /**
  * aiWorkerClient.ts
  *
- * Singleton wrapper around the AI Web Worker.
+ * Uses the TeaVM-compiled Java chess engine for AI calculations.
+ * The engine runs in a Web Worker to avoid blocking the UI.
  *
- * The worker is created once on first use and reused for every subsequent
- * move request. Each call to getBestMoveAsync() gets a unique id so that
- * concurrent requests (e.g. undo then immediate move) resolve to the right
- * promise without racing.
- *
- * Usage:
- *   import { getBestMoveAsync } from '@/lib/aiWorkerClient';
- *   const move = await getBestMoveAsync(state, 'black', 3);
+ * Message protocol:
+ *   incoming: { id, state, aiSide, depth }
+ *   outgoing: { id, move }
  */
 
 import { GameState, Move, Side } from './chess';
@@ -27,8 +23,8 @@ const pending = new Map<number, PendingRequest>();
 function getWorker(): Worker {
   if (worker) return worker;
 
-  // Served from the Next.js public/ directory at the root path
-  worker = new Worker('/aiWorker.js');
+  // Use the TeaVM-compiled Java chess engine worker
+  worker = new Worker('/javaChessWorker.js');
 
   worker.onmessage = (e: MessageEvent<{ id: number; move: Move | null }>) => {
     const { id, move } = e.data;
@@ -40,11 +36,9 @@ function getWorker(): Worker {
   };
 
   worker.onerror = (e: ErrorEvent) => {
-    // Reject all pending requests so callers don't hang
     const err = new Error(`AI worker error: ${e.message}`);
     pending.forEach(req => req.reject(err));
     pending.clear();
-    // Allow recreation on next call
     worker = null;
   };
 

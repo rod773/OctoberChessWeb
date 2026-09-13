@@ -33,7 +33,7 @@ self.onmessage = function(e) {
     var sideVal = data.aiSide === 'white' ? 1 : -1;
     var depth = data.depth || 4;
 
-    var cmd = 'findBestMove|' + sideVal + '|' + depth + '|' + rows.join('|');
+    var cmd = 'findBestMove|' + sideVal + '|' + depth + '|' + (data.timeLimit || 5000) + '|' + rows.join('|');
 
     self._chessCmd = cmd;
     self._chessResult = undefined;

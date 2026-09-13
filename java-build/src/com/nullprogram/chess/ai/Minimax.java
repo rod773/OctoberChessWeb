@@ -19,12 +19,18 @@ public class Minimax {
     private double wMaterial;
     private double wSafety;
     private double wMobility;
+    private long deadline;
+    private boolean timedOut;
 
     public Minimax() {
-        this(4, 1.0, 0.0, 0.1);
+        this(4, 1.0, 0.0, 0.1, 0);
     }
 
     public Minimax(int depth, double material, double safety, double mobility) {
+        this(depth, material, safety, mobility, 0);
+    }
+
+    public Minimax(int depth, double material, double safety, double mobility, long timeLimitMs) {
         this.maxDepth = depth;
         this.wMaterial = material;
         this.wSafety = safety;
@@ -38,10 +44,17 @@ public class Minimax {
         this.values.put("King", 20000.0);
         this.values.put("Chancellor", 1200.0);
         this.values.put("Archbishop", 1200.0);
+        this.timedOut = false;
+        if (timeLimitMs > 0) {
+            this.deadline = System.currentTimeMillis() + timeLimitMs;
+        } else {
+            this.deadline = Long.MAX_VALUE;
+        }
     }
 
     public Move takeTurn(Board board, Piece.Side currentSide) {
         this.side = currentSide;
+        this.timedOut = false;
         MoveList moves = board.allMoves(this.side, true);
         ArrayList<Move> moveList = new ArrayList<>();
         for (Move m : moves) {
@@ -51,6 +64,10 @@ public class Minimax {
 
         Move bestMove = null;
         for (Move move : moveList) {
+            if (System.currentTimeMillis() >= this.deadline) {
+                this.timedOut = true;
+                break;
+            }
             Board callboard = board.copy();
             callboard.move(move);
             double beta = bestMove != null ? -bestMove.getScore() : Double.POSITIVE_INFINITY;
@@ -64,7 +81,7 @@ public class Minimax {
     }
 
     private double search(Board b, int depth, Piece.Side s, double alpha, double beta) {
-        if (depth == 0) {
+        if (depth == 0 || System.currentTimeMillis() >= this.deadline) {
             double v = this.valuate(b);
             return s != this.side ? -v : v;
         }

@@ -62,12 +62,15 @@ public class ChessEngine {
         if ("findBestMove".equals(action)) {
             int sideVal = Integer.parseInt(parts[1]);
             int depth = Integer.parseInt(parts[2]);
+            long timeMs = 0;
+            try { timeMs = Long.parseLong(parts[3]); } catch (Exception ignored) {}
+            if (timeMs <= 0) timeMs = (long) depth * 2000;
             String[] rows = new String[8];
-            for (int i = 0; i < 8; i++) rows[i] = parts[3 + i];
+            for (int i = 0; i < 8; i++) rows[i] = parts[4 + i];
             loadBoard(rows);
 
             Piece.Side side = sideVal == 1 ? Piece.Side.WHITE : Piece.Side.BLACK;
-            Minimax ai = new Minimax(depth, 1.0, 0.0, 0.1);
+            Minimax ai = new Minimax(depth, 1.0, 0.0, 0.1, timeMs);
             Move move = ai.takeTurn(this.board, side);
             if (move == null || move.getOrigin() == null || move.getDest() == null) return "none";
 

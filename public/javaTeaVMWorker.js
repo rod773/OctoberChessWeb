@@ -32,16 +32,19 @@ self.onmessage = function(e) {
     var rows = boardToRows(st.board);
     var sideVal = data.aiSide === 'white' ? 1 : -1;
     var depth = data.depth || 4;
+    var timeLimit = data.timeLimit || 5000;
 
-    var cmd = 'findBestMove|' + sideVal + '|' + depth + '|' + (data.timeLimit || 5000) + '|' + rows.join('|');
+    var cmd = 'findBestMove|' + sideVal + '|' + depth + '|' + timeLimit + '|' + rows.join('|');
 
     self._chessCmd = cmd;
     self._chessResult = undefined;
 
-    // Call the TeaVM-exported main()
-    if (typeof self.main === 'function') {
-      self.main([], function() {});
+    if (typeof self.main !== 'function') {
+      self.postMessage({ id: id, move: null, error: 'TeaVM main() not available' });
+      return;
     }
+
+    self.main([], function() {});
 
     var result = self._chessResult;
     if (!result || result === 'none' || result.indexOf('error') === 0) {

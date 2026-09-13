@@ -7,7 +7,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import * as CANNON from 'cannon-es';
 import { GameState, Position, Move } from '@/lib/chess';
 import {
-  createInitialState, getPiece, getValidMoves, getAllValidMoves,
+  createInitialState, getPiece, getValidMoves,
   applyMoveToState, isInCheck, isCheckmate, isStalemate, toAlgebraic,
 } from '@/lib/engine';
 import { getBestMoveAsync } from '@/lib/aiWorkerClient';
@@ -550,40 +550,10 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
           timerHook.stopTimer();
         }
       } else {
-        const fallbackMoves = getAllValidMoves(gs, 'black');
-        if (fallbackMoves.length > 0) {
-          const fallback = fallbackMoves[Math.floor(Math.random() * fallbackMoves.length)];
-          const next = applyMoveToState(gs, fallback);
-          const str  = `${toAlgebraic(fallback.from)}${toAlgebraic(fallback.to)}`;
-          const nh   = [...hist, str];
-          moveMesh(fallback.from, fallback.to, fallback.castling, fallback.promotion);
-          if (audioUnlockedRef.current) (window as any).__playChessSound?.();
-          gsRef.current   = next;
-          histRef.current = nh;
-          aiRef.current   = false;
-          let st = 'Your turn';
-          if (isCheckmate(next, 'white')) {
-            st = 'Checkmate — AI wins!';
-            const newDiff = recordGameResult('loss', difficulty);
-            if (newDiff !== difficulty) setDifficulty(newDiff);
-          } else if (isStalemate(next, 'white')) {
-            st = 'Draw by stalemate';
-            recordGameResult('draw', difficulty);
-          } else if (isInCheck(next.board, 'white')) {
-            st = 'Check! Your turn';
-          }
-          syncUI(next, nh, false, st);
-          if (timerHook && !st.includes('mate') && !st.includes('Draw')) {
-            timerHook.switchTurn('white');
-          } else if (timerHook && (st.includes('mate') || st.includes('Draw'))) {
-            timerHook.stopTimer();
-          }
-        } else {
-          aiRef.current = false;
-          recordGameResult('draw', difficulty);
-          syncUI(gs, hist, false, 'Draw by stalemate');
-          if (timerHook) timerHook.stopTimer();
-        }
+        aiRef.current = false;
+        recordGameResult('draw', difficulty);
+        syncUI(gs, hist, false, 'Draw by stalemate');
+        if (timerHook) timerHook.stopTimer();
       }
     } catch (err) {
       console.error('AI move failed:', err);

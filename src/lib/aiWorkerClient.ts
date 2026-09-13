@@ -23,8 +23,8 @@ const pending = new Map<number, PendingRequest>();
 function getWorker(): Worker {
   if (worker) return worker;
 
-  // Use the TeaVM-compiled Java chess engine worker
-  worker = new Worker('/javaTeaVMWorker.js');
+  // Use the hand-written JS port of the Java NullProgram chess engine (1:1 faithful port)
+  worker = new Worker('/javaChessWorker.js');
 
   worker.onmessage = (e: MessageEvent<{ id: number; move: Move | null; error?: string }>) => {
     const { id, move, error } = e.data;

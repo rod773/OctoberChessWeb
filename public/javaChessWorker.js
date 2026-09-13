@@ -292,7 +292,14 @@ function genOther(b, p, px, py, side, r) {
         }
       }
     }
+  } else if (p.name === 'Rook') {
+    slide = true;
+    dirs = [[-1,0],[1,0],[0,-1],[0,1]];
+  } else if (p.name === 'Bishop') {
+    slide = true;
+    dirs = [[-1,-1],[1,1],[-1,1],[1,-1]];
   } else {
+    // Queen
     slide = true;
     dirs = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,1],[-1,1],[1,-1]];
   }

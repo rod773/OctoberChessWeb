@@ -4,15 +4,11 @@ import com.nullprogram.chess.ai.Minimax;
 import com.nullprogram.chess.boards.StandardBoard;
 import com.nullprogram.chess.boards.EmptyBoard;
 import com.nullprogram.chess.pieces.*;
+import org.teavm.jso.JSBody;
 
 /**
- * TeaVM entry point - Java chess engine compiled to JS/Wasm.
- * Uses a static command processor for JS interop.
- *
- * Protocol (via self._chessCmd / self._chessResult globals):
- *   1. Set self._chessCmd = "findBestMove|side|depth|row0|row1|...|row7"
- *   2. Call the exported main() function
- *   3. Read self._chessResult
+ * TeaVM entry point - Java chess engine compiled to JS.
+ * Uses @JSBody for JS interop (reads/writes self._chessCmd / self._chessResult).
  */
 public class ChessEngine {
 
@@ -90,9 +86,23 @@ public class ChessEngine {
         return "error:unknown_command";
     }
 
+    @JSBody(script = "return typeof self !== 'undefined' ? self._chessCmd : null;")
+    private static native String getCmd();
+
+    @JSBody(script = "if (typeof self !== 'undefined') self._chessResult = r;", params = {"r"})
+    private static native void setResult(String r);
+
     public static void main(String[] args) {
-        // This is called from JS after setting self._chessCmd
-        // We use a static instance to avoid creating a new one each call
-        // The JS worker will manage the state via loadBoard commands
+        String cmd = getCmd();
+        if (cmd != null) {
+            String result;
+            try {
+                ChessEngine engine = new ChessEngine();
+                result = engine.processCommand(cmd);
+            } catch (Exception e) {
+                result = "error:" + e.getMessage();
+            }
+            setResult(result);
+        }
     }
 }

@@ -24,7 +24,7 @@ function getWorker(): Worker {
   if (worker) return worker;
 
   // Use the TeaVM-compiled Java chess engine worker
-  worker = new Worker('/javaChessWorker.js');
+  worker = new Worker('/javaTeaVMWorker.js');
 
   worker.onmessage = (e: MessageEvent<{ id: number; move: Move | null; error?: string }>) => {
     const { id, move, error } = e.data;

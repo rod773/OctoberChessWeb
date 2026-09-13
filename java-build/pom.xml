@@ -27,6 +27,11 @@
             <artifactId>teavm-interop</artifactId>
             <version>${teavm.version}</version>
         </dependency>
+        <dependency>
+            <groupId>org.teavm</groupId>
+            <artifactId>teavm-jso</artifactId>
+            <version>${teavm.version}</version>
+        </dependency>
     </dependencies>
 
     <build>

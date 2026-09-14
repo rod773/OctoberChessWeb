@@ -1,0 +1,96 @@
+Prompt: Build an iOS Chess App with 3D Board and AI
+
+Build a native iOS chess application (Swift/SwiftUI + SceneKit) that replicates this web-based 3D chess game. The app must include:
+
+### Core Chess Engine
+- Implement a full chess engine or integrate an existing Swift chess library (e.g., ChessKit) that supports all standard rules: castling, en passant, promotion, check/checkmate/stalemate detection, 50-move rule, threefold repetition, insufficient material.
+- The engine must expose: `GameState` (board, turn, move history, castling rights, en passant target), `getValidMoves(position)`, `applyMove(move)`, `isCheck(side)`, `isCheckmate(side)`, `isStalemate(side)`.
+
+### AI Opponent (Stockfish)
+- Integrate Stockfish as the AI engine. Options:
+  - Use the Stockfish iOS framework (e.g., `StockfishWrapper` or compile Stockfish as a static library via the official C++ source).
+  - Communicate via UCI protocol over stdin/stdout from a background thread.
+- Support 11 difficulty levels with configurable search depth and time limit:
+  - Beginner (4 plies, 2s) -> God (16 plies, 360s)
+  - Intermediate levels: Easy 5p/4s, Medium 6p/8s, Hard 7p/15s, Expert 8p/25s, Master 9p/40s, Grandmaster 10p/60s, Champion 11p/90s, Legend 12p/150s, Immortal 14p/240s.
+- Include a `Skill Level` parameter (0-20) that scales based on total games played (learning multiplier).
+
+### 3D Board Rendering (SceneKit)
+- Render an 8x8 chessboard with two-tone squares (customizable via board skins).
+- Use SceneKit `SCNNode` with lathe-revolution profiles for classic Staunton-style pieces (pawn, rook, knight, bishop, queen, king) - or load `.usdz`/`.scn` models.
+- Pieces: white side = copper/gold material (metalness 0.85, roughness 0.20), black side = charcoal (metalness 0.60, roughness 0.35).
+- Add a base platform (dark wood), border trim, and environmental lighting (directional key light + fill + ambient + point rim light).
+- Support orbit camera controls: rotate (drag), pinch zoom (min 5, max 18 distance), constrain polar angle (0.2 to pi/2.1), no pan.
+- Animate piece movement with `SCNTransaction` or `SCNAction.move(to:duration:)`.
+- Optional: physics simulation on piece spawn (pieces drop from above and settle via gravity using SceneKit physics bodies).
+
+### Move Interaction
+- Tap a white piece to select -> highlight square in gold -> show green valid-move indicators (cylinder overlays on target squares).
+- Tap a valid square to execute the move.
+- Drag detection: if pointer moves > 6pt, treat as camera orbit, not a tap.
+- After player move: play move sound, switch to AI turn, show "AI thinking..." spinner.
+
+### Game Timer
+- 8 time control options: 1+0 Bullet, 2+1 Blitz, 3+0 Blitz, 5+0 Rapid, 5+3 Rapid, 10+0 Rapid, 15+10 Classical, 60+5 Classical, No Clock.
+- Display both clocks with active-side pulse animation.
+- Timer expiration = loss for that side.
+- Stop timer on checkmate, draw, or error.
+
+### Draw Handling
+- Detect stalemate (no legal moves, not in check) -> show "Draw Game" overlay with gray theme.
+- Detect other draw conditions (threefold repetition, 50-move rule, insufficient material).
+- Draw overlay: gray glow, "-" icon, "Draw Game" title, "The game ended in a draw" subtitle, Close button.
+- Block board interaction after game-ending conditions (checkmate, stalemate, timeout).
+
+### Win/Loss Overlay
+- **Win**: Green glow, trophy icon, "Congratulations!" title, "You win by checkmate!" subtitle, reward unlocks (if any), dismiss button.
+- **Timeout loss**: Red glow, timer icon, "Time's Up!" title, "[Side] ran out of time!".
+- Block board interaction while overlay is visible.
+
+### Adaptive Difficulty (Learning System)
+- Track per-device in `UserDefaults`: `consecutiveWins`, `consecutiveLosses`, `totalGames`, `history` (last 50 results).
+- After 2 consecutive wins -> suggest +1 difficulty. After 3 consecutive losses -> suggest -1.
+- Win rate check on last 10 games: >70% win rate (8+ games) -> suggest +1; <30% -> suggest -1.
+- **Do NOT auto-change the user's selected difficulty.** Track stats for informational display only. The user's manual difficulty selection in the dropdown is authoritative.
+
+### Reward System
+- 11 unlockable cosmetics (board themes + piece skins + premium combos).
+- Each reward has `unlockCondition: { wins: number, minDifficulty?: number }`.
+- Board themes: Emerald Realm, Royal Blue, Marble Palace, Obsidian Night, Crimson Throne.
+- Piece skins: Sterling Silver, Royal Purple, Pure Gold, Neon Glow, Frozen Ice.
+- Premium combo: Cyber Neon (board + pieces).
+- Store equipped skins in `UserDefaults` and apply via SceneKit material overrides.
+- Show newly unlocked rewards in the win overlay.
+
+### Sound Effects
+- Play a piece-move sound on every move (use a short .wav/.mp3 bundled in the app).
+- Unlock audio on first user interaction (iOS audio session setup).
+
+### UI Layout (SwiftUI)
+- Top: Timer display (both clocks).
+- Center: 3D board (SceneKit `SCNView` in a SwiftUI wrapper).
+- Below board: Game status text ("Your turn", "AI thinking...", "Check!", "Draw by stalemate", etc.) with color coding.
+- Sidebar/bottom panel:
+  - **Controls**: New Game, Undo buttons.
+  - **Difficulty**: Picker/dropdown with all 11 levels.
+  - **Time Control**: Picker with all 8 options.
+  - **Moves**: Scrollable move list in algebraic notation.
+  - **Rewards Panel**: Show locked/unlocked/equipped cosmetics.
+  - **Tips**: Help text for new players.
+
+### Persistence
+- `UserDefaults` keys:
+  - `chess-difficulty` (Int, index 0-10)
+  - `chess-time-control` (Int, index 0-8)
+  - `chess-learning` (JSON: LearningData)
+  - `chess-rewards` (JSON: RewardsData with wins, unlockedIds, equipped skins)
+
+### New Game Flow
+- Reset engine to initial position.
+- Respawn all 32 pieces with physics drop animation.
+- Reset timer, move history, status to "Your turn".
+- Apply equipped board and piece skins.
+
+### Undo
+- Revert last 2 moves (player + AI) by replaying move history from start.
+- Respawn pieces at new positions.

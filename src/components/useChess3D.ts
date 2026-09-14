@@ -461,9 +461,11 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
   }, []);
 
   // ---- move a single piece on the board ----
-  const moveMesh = useCallback((from: Position, to: Position, castling?: 'kingside' | 'queenside', promotion?: string) => {
+  const moveMesh = useCallback((from: Position, to: Position, castling?: 'kingside' | 'queenside', promotion?: string, enPassant?: boolean) => {
     // remove captured piece if any
-    const cap = piecesRef.current.find(p => p.pos.x === to.x && p.pos.y === to.y);
+    // For en passant, the captured pawn is at {to.x, from.y}, not at {to.x, to.y}
+    const capPos = enPassant ? { x: to.x, y: from.y } : to;
+    const cap = piecesRef.current.find(p => p.pos.x === capPos.x && p.pos.y === capPos.y);
     if (cap) {
       sceneRef.current?.remove(cap.group);
       try { if (cap.body && worldRef.current) worldRef.current.removeBody(cap.body); } catch (_) {}
@@ -523,7 +525,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         const next = applyMoveToState(gs, aiMove);
         const str  = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
         const nh   = [...hist, str];
-        moveMesh(aiMove.from, aiMove.to, aiMove.castling, aiMove.promotion);
+        moveMesh(aiMove.from, aiMove.to, aiMove.castling, aiMove.promotion, aiMove.enPassant);
         if (audioUnlockedRef.current) (window as any).__playChessSound?.();
         gsRef.current   = next;
         histRef.current = nh;
@@ -566,7 +568,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     const next    = applyMoveToState(gs, move);
     const str     = `${toAlgebraic(move.from)}${toAlgebraic(move.to)}`;
     const nh      = [...histRef.current, str];
-    moveMesh(move.from, move.to, move.castling, move.promotion);
+    moveMesh(move.from, move.to, move.castling, move.promotion, move.enPassant);
     if (audioUnlockedRef.current) (window as any).__playChessSound?.();
     gsRef.current      = next;
     selRef.current     = null;
@@ -605,8 +607,10 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     if (gsRef.current.turn !== 'white') return;
     // Block clicks if timer expired for white
     if (timerHook && timerHook.timerExpiredSide === 'white') return;
-    // Block clicks after game-ending conditions
+    // Block clicks after game-ending conditions (check both React state and engine directly)
     if (status.includes('mate') || status.includes('Draw')) return;
+    if (isCheckmate(gsRef.current, 'white') || isCheckmate(gsRef.current, 'black') ||
+        isStalemate(gsRef.current, 'white') || isStalemate(gsRef.current, 'black')) return;
     const gs    = gsRef.current;
     const piece = getPiece(gs.board, pos);
 
@@ -631,7 +635,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
       refreshColors(null, []);
       clearHL();
     }
-  }, [executeMove, refreshColors, showHL, clearHL, timerHook]);
+  }, [executeMove, refreshColors, showHL, clearHL, timerHook, status]);
 
   // Keep clickRef always pointing at the latest handleSquareClick
   useEffect(() => { clickRef.current = handleSquareClick; });

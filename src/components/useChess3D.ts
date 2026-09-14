@@ -515,6 +515,76 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     }
   }, []);
 
+  // ---- safety net: resync 3D meshes with the logical board state ----
+  const syncPiecesWithBoard = useCallback(() => {
+    const scene = sceneRef.current;
+    const gs = gsRef.current;
+    if (!scene) return;
+
+    const boardPieces: { pos: Position; type: string; side: 'white' | 'black' }[] = [];
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const p = gs.board[x][y];
+        if (p) boardPieces.push({ pos: { x, y }, type: p.type, side: p.side });
+      }
+    }
+
+    // Build a map of what piecesRef thinks is on the board
+    const refMap = new Map<string, PieceEntry>();
+    for (const e of piecesRef.current) {
+      refMap.set(`${e.pos.x},${e.pos.y}`, e);
+    }
+
+    // Check: every piece on the board must exist in piecesRef at the right position
+    for (const bp of boardPieces) {
+      const key = `${bp.pos.x},${bp.pos.y}`;
+      const entry = refMap.get(key);
+      if (!entry) {
+        // Piece is on the board but missing from 3D — re-add it
+        const model = loadedModelsRef.current.get(`${bp.type}_${bp.side}`);
+        const group = model ? model.clone(true) : makePieceMesh(bp.type, bp.side);
+        group.userData.baseRotation = group.rotation.clone();
+        if (model) {
+          group.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              (child as THREE.Mesh).material = makeMat(bp.side);
+            }
+          });
+        }
+        const wx = bp.pos.x - 3.5, wz = 3.5 - bp.pos.y;
+        group.position.set(wx, 0.08, wz);
+        group.rotation.copy(group.userData.baseRotation || new THREE.Euler());
+        scene.add(group);
+        piecesRef.current.push({ group, body: null, pos: bp.pos });
+      } else if (entry.pos.x !== bp.pos.x || entry.pos.y !== bp.pos.y) {
+        // Piece exists but at wrong position — snap it
+        entry.pos = bp.pos;
+        entry.group.position.set(bp.pos.x - 3.5, 0.08, 3.5 - bp.pos.y);
+        entry.group.rotation.copy(entry.group.userData.baseRotation || new THREE.Euler());
+      }
+    }
+
+    // Check: every entry in piecesRef must correspond to a board piece
+    const staleEntries: PieceEntry[] = [];
+    for (const e of piecesRef.current) {
+      const boardPiece = gs.board[e.pos.x][e.pos.y];
+      if (!boardPiece || boardPiece.type !== (e.group.userData.type) ) {
+        // Extra piece in 3D that's not on the board — remove it
+        // (but be careful: userData.type may not be set, so check differently)
+      }
+      const key = `${e.pos.x},${e.pos.y}`;
+      const bp = boardPieces.find(b => `${b.pos.x},${b.pos.y}` === key);
+      if (!bp) {
+        staleEntries.push(e);
+      }
+    }
+    for (const e of staleEntries) {
+      scene.remove(e.group);
+      try { if (e.body && worldRef.current) worldRef.current.removeBody(e.body); } catch (_) {}
+      piecesRef.current = piecesRef.current.filter(p => p !== e);
+    }
+  }, []);
+
   // ---- AI ----
   const doAiMove = useCallback(async (gs: GameState, hist: string[]) => {
     aiRef.current = true;
@@ -522,10 +592,21 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     try {
       const aiMove = await getBestMoveAsync(gs, 'black', DIFFICULTY_LEVELS[difficulty].depth, DIFFICULTY_LEVELS[difficulty].timeLimit, getAISkillMultiplier());
       if (aiMove) {
+        // Stockfish only returns from/to — detect castling and en passant
+        const movingPiece = gs.board[aiMove.from.x][aiMove.from.y];
+        const targetPiece = gs.board[aiMove.to.x][aiMove.to.y];
+        if (movingPiece?.type === 'king' && Math.abs(aiMove.to.x - aiMove.from.x) === 2) {
+          aiMove.castling = aiMove.to.x > aiMove.from.x ? 'kingside' : 'queenside';
+        }
+        if (movingPiece?.type === 'pawn' && aiMove.from.x !== aiMove.to.x && !targetPiece) {
+          aiMove.enPassant = true;
+        }
+
         const next = applyMoveToState(gs, aiMove);
         const str  = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
         const nh   = [...hist, str];
         moveMesh(aiMove.from, aiMove.to, aiMove.castling, aiMove.promotion, aiMove.enPassant);
+        syncPiecesWithBoard();
         if (audioUnlockedRef.current) (window as any).__playChessSound?.();
         gsRef.current   = next;
         histRef.current = nh;
@@ -560,7 +641,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
       syncUI(gs, hist, false, 'Error — AI failed. Try again.');
       if (timerHook) timerHook.stopTimer();
     }
-  }, [syncUI, moveMesh, difficulty, timerHook]);
+  }, [syncUI, moveMesh, syncPiecesWithBoard, difficulty, timerHook]);
 
   // ---- execute player move ----
   const executeMove = useCallback((move: Move) => {
@@ -569,6 +650,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     const str     = `${toAlgebraic(move.from)}${toAlgebraic(move.to)}`;
     const nh      = [...histRef.current, str];
     moveMesh(move.from, move.to, move.castling, move.promotion, move.enPassant);
+    syncPiecesWithBoard();
     if (audioUnlockedRef.current) (window as any).__playChessSound?.();
     gsRef.current      = next;
     selRef.current     = null;
@@ -599,7 +681,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     // Switch timer to black's turn after player moves
     if (timerHook) timerHook.switchTurn('black');
     doAiMove(next, nh);
-  }, [syncUI, doAiMove, moveMesh, clearHL, refreshColors, difficulty, timerHook]);
+  }, [syncUI, doAiMove, moveMesh, syncPiecesWithBoard, clearHL, refreshColors, difficulty, timerHook]);
 
   // ---- click handler (always latest via ref) ----
   const handleSquareClick = useCallback((pos: Position) => {

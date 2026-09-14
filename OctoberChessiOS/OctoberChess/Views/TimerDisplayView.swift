@@ -38,7 +38,7 @@ struct TimerBlock: View {
                 .fill(expandedColor)
                 .frame(width: 10, height: 10)
                 .overlay(
-                    isActive ? Circle().stroke(Color.yellow.opacity(0.5).lineStyle(LineWidth: 2)).scaleEffect(1.5) : nil
+                    isActive ? Circle().stroke(Color.yellow.opacity(0.5), lineWidth: 2).scaleEffect(1.5) : nil
                 )
             
             Text(side == "white" ? "White" : "Black")

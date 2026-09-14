@@ -248,9 +248,9 @@ final class ChessEngine {
     }
     
     private func wouldBeInCheck(after move: Move, side: Side) -> Bool {
-        guard var模拟 = tryApplyMove(move, to: state) else { return true }
-        模拟.turn = 模拟.turn.opposite
-        return isInCheckInBoard(side: side, board: 模拟.board)
+        guard var模拟State = tryApplyMove(move, to: state) else { return true }
+        模拟State.turn = 模拟State.turn.opposite
+        return isInCheckInBoard(side: side, board: 模拟State.board)
     }
     
     private func isInCheckInBoard(side: Side, board: [[Piece?]]) -> Bool {
@@ -434,7 +434,7 @@ final class ChessEngine {
         if whitePieces == [.king] && (blackPieces == [.king, .bishop] || blackPieces == [.king, .knight]) { return true }
         if blackPieces == [.king] && (whitePieces == [.king, .bishop] || whitePieces == [.king, .knight]) { return true }
         // K+B vs K+B (same color bishops)
-        if whitePieces.sorted() == [.bishop, .king] && blackPieces.sorted() == [.bishop, .king] {
+        if whitePieces == [.bishop, .king] && blackPieces == [.bishop, .king] {
             // Simplified: assume same color = draw
             return true
         }

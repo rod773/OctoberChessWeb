@@ -36,6 +36,8 @@ class GameManager: ObservableObject {
     
     var isNoClock: Bool { timer.isNoClock }
     
+    private var stockfishAvailable = true
+    
     init() {
         // Load saved settings
         let savedDiff = UserDefaults.standard.integer(forKey: "chess-difficulty")
@@ -166,12 +168,9 @@ class GameManager: ObservableObject {
     
     private func handleAIMove(_ aiMove: Move?) {
         guard let aiMove = aiMove else {
-            statusText = "Draw by stalemate"
-            LearningManager.shared.recordGameResult("draw", difficulty: difficultyIndex)
-            timer.stopTimer()
-            isDraw = true
-            showWinOverlay = true
+            // Stockfish not available - skip AI turn
             isThinking = false
+            statusText = "Your turn"
             return
         }
         

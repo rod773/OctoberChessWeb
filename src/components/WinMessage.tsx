@@ -1,17 +1,18 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Trophy, Timer, Gift, Sparkles } from 'lucide-react';
+import { Trophy, Timer, Gift, Sparkles, Minus } from 'lucide-react';
 import { ALL_REWARDS } from '@/lib/rewards';
 
 interface WinMessageProps {
   isTimeout?: boolean;
+  isDraw?: boolean;
   loser?: 'white' | 'black' | null;
   newlyUnlocked?: string[];
   onDismiss?: () => void;
 }
 
-export default function WinMessage({ isTimeout, loser, newlyUnlocked = [], onDismiss }: WinMessageProps) {
+export default function WinMessage({ isTimeout, isDraw, loser, newlyUnlocked = [], onDismiss }: WinMessageProps) {
   const unlockedRewards = newlyUnlocked
     .map(id => ALL_REWARDS.find(r => r.id === id))
     .filter(Boolean);
@@ -43,6 +44,10 @@ export default function WinMessage({ isTimeout, loser, newlyUnlocked = [], onDis
               '0 0 20px rgba(239, 68, 68, 0.3)',
               '0 0 60px rgba(239, 68, 68, 0.5)',
               '0 0 20px rgba(239, 68, 68, 0.3)',
+            ] : isDraw ? [
+              '0 0 20px rgba(156, 163, 175, 0.3)',
+              '0 0 60px rgba(156, 163, 175, 0.5)',
+              '0 0 20px rgba(156, 163, 175, 0.3)',
             ] : [
               '0 0 20px rgba(34, 197, 94, 0.3)',
               '0 0 60px rgba(34, 197, 94, 0.5)',
@@ -57,6 +62,8 @@ export default function WinMessage({ isTimeout, loser, newlyUnlocked = [], onDis
         <div className={`relative bg-gradient-to-br ${
           isTimeout
             ? 'from-[#1a0a0a] to-[#2a1010] border-red-500/50'
+            : isDraw
+            ? 'from-[#111318] to-[#1a1c24] border-gray-500/50'
             : 'from-[#0f1a0a] to-[#1a2a10] border-emerald-500/50'
         } border-2 rounded-2xl p-8 md:p-12 text-center shadow-2xl min-w-[320px]`}>
           {/* Icon */}
@@ -69,6 +76,8 @@ export default function WinMessage({ isTimeout, loser, newlyUnlocked = [], onDis
             <div className="relative">
               {isTimeout ? (
                 <Timer size={64} className="text-red-400" strokeWidth={1.5} />
+              ) : isDraw ? (
+                <Minus size={64} className="text-gray-400" strokeWidth={1.5} />
               ) : (
                 <Trophy size={64} className="text-emerald-400" strokeWidth={1.5} />
               )}
@@ -76,7 +85,7 @@ export default function WinMessage({ isTimeout, loser, newlyUnlocked = [], onDis
                 animate={{ scale: [1, 1.2, 1] }}
                 transition={{ duration: 1.5, repeat: Infinity }}
                 className={`absolute inset-0 blur-xl rounded-full ${
-                  isTimeout ? 'bg-red-500/30' : 'bg-emerald-500/30'
+                  isTimeout ? 'bg-red-500/30' : isDraw ? 'bg-gray-500/30' : 'bg-emerald-500/30'
                 }`}
               />
             </div>
@@ -88,15 +97,17 @@ export default function WinMessage({ isTimeout, loser, newlyUnlocked = [], onDis
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.6 }}
             className={`text-3xl md:text-5xl font-bold mb-4 tracking-tight ${
-              isTimeout ? 'text-red-400' : 'text-emerald-400'
+              isTimeout ? 'text-red-400' : isDraw ? 'text-gray-400' : 'text-emerald-400'
             }`}
             style={{
               textShadow: isTimeout
                 ? '0 0 30px rgba(239, 68, 68, 0.5)'
+                : isDraw
+                ? '0 0 30px rgba(156, 163, 175, 0.5)'
                 : '0 0 30px rgba(34, 197, 94, 0.5)',
             }}
           >
-            {isTimeout ? "Time's Up!" : 'Congratulations!'}
+            {isTimeout ? "Time's Up!" : isDraw ? 'Draw Game' : 'Congratulations!'}
           </motion.h2>
 
           <motion.p
@@ -104,11 +115,13 @@ export default function WinMessage({ isTimeout, loser, newlyUnlocked = [], onDis
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.8 }}
             className={`text-lg md:text-xl font-medium ${
-              isTimeout ? 'text-red-300/80' : 'text-emerald-300/80'
+              isTimeout ? 'text-red-300/80' : isDraw ? 'text-gray-300/80' : 'text-emerald-300/80'
             }`}
           >
             {isTimeout
               ? `${loser === 'white' ? 'White' : 'Black'} ran out of time!`
+              : isDraw
+              ? 'The game ended in a draw.'
               : 'You win by checkmate!'}
           </motion.p>
 
@@ -147,6 +160,8 @@ export default function WinMessage({ isTimeout, loser, newlyUnlocked = [], onDis
             className={`mt-6 px-6 py-2 rounded-lg font-medium text-sm transition-colors ${
               isTimeout
                 ? 'bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/30'
+                : isDraw
+                ? 'bg-gray-500/20 hover:bg-gray-500/30 text-gray-300 border border-gray-500/30'
                 : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30'
             }`}
           >
@@ -170,7 +185,7 @@ export default function WinMessage({ isTimeout, loser, newlyUnlocked = [], onDis
                 ease: 'easeOut',
               }}
               className={`absolute top-1/2 left-1/2 w-2 h-2 rounded-full ${
-                isTimeout ? 'bg-red-400' : 'bg-emerald-400'
+                isTimeout ? 'bg-red-400' : isDraw ? 'bg-gray-400' : 'bg-emerald-400'
               }`}
               style={{ filter: 'blur(1px)' }}
             />

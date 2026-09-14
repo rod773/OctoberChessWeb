@@ -314,9 +314,10 @@ export default function ChessScene3D() {
       </div>
 
       {/* Win message with reward notification */}
-      {!winDismissed && (gameStatus.includes('Congratulations') || timerHook.timerExpiredSide) && (
+      {!winDismissed && (gameStatus.includes('Congratulations') || gameStatus.includes('Draw') || timerHook.timerExpiredSide) && (
         <WinMessage
           isTimeout={!!timerHook.timerExpiredSide}
+          isDraw={gameStatus.includes('Draw')}
           loser={timerHook.timerExpiredSide}
           newlyUnlocked={newlyUnlocked}
           onDismiss={() => { dismissWin(); clearNewlyUnlocked(); }}

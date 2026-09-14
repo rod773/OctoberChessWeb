@@ -532,10 +532,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         if (isCheckmate(next, 'white')) {
           st = 'Checkmate — AI wins!';
           // Learning: record loss and auto-adjust difficulty
-          const newDiff = recordGameResult('loss', difficulty);
-          if (newDiff !== difficulty) {
-            setDifficulty(newDiff);
-          }
+          recordGameResult('loss', difficulty);
         } else if (isStalemate(next, 'white')) {
           st = 'Draw by stalemate';
           // Learning: record draw
@@ -583,10 +580,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
       const unlocked = recordWin(difficulty);
       if (unlocked.length > 0) setNewlyUnlocked(unlocked);
       // Learning: record win and auto-adjust difficulty
-      const newDiff = recordGameResult('win', difficulty);
-      if (newDiff !== difficulty) {
-        setDifficulty(newDiff);
-      }
+      recordGameResult('win', difficulty);
       syncUI(next, nh, false, 'Congratulations! You win by checkmate!');
       if (timerHook) timerHook.stopTimer();
       return;
@@ -611,6 +605,8 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     if (gsRef.current.turn !== 'white') return;
     // Block clicks if timer expired for white
     if (timerHook && timerHook.timerExpiredSide === 'white') return;
+    // Block clicks after game-ending conditions
+    if (status.includes('mate') || status.includes('Draw')) return;
     const gs    = gsRef.current;
     const piece = getPiece(gs.board, pos);
 

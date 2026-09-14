@@ -51,17 +51,18 @@ final class ChessEngine {
     
     func undoLastMove() {
         guard state.moveHistory.count >= 2 else { return }
-        // Remove last 2 moves (player + AI)
         let movesToUndo = min(2, state.moveHistory.count)
-        var newState = GameState.create()
+        var currentState = GameState.create()
         let remainingMoves = Array(state.moveHistory.dropLast(movesToUndo))
         for move in remainingMoves {
-            _ = tryApplyMove(move, to: &newState)
-            newState.turn = newState.turn.opposite
-            if newState.turn == .white { newState.fullmoveNumber += 1 }
+            if let next = tryApplyMove(move, to: currentState) {
+                currentState = next
+                currentState.turn = currentState.turn.opposite
+                if currentState.turn == .white { currentState.fullmoveNumber += 1 }
+            }
         }
-        newState.status = evaluateStatus(for: newState.turn, in: newState)
-        state = newState
+        currentState.status = evaluateStatus(for: currentState.turn, in: currentState)
+        state = currentState
     }
     
     // MARK: - Move Generation
@@ -248,9 +249,9 @@ final class ChessEngine {
     }
     
     private func wouldBeInCheck(after move: Move, side: Side) -> Bool {
-        guard var模拟State = tryApplyMove(move, to: state) else { return true }
-        模拟State.turn = 模拟State.turn.opposite
-        return isInCheckInBoard(side: side, board: 模拟State.board)
+        guard var simState = tryApplyMove(move, to: state) else { return true }
+        simState.turn = simState.turn.opposite
+        return isInCheckInBoard(side: side, board: simState.board)
     }
     
     private func isInCheckInBoard(side: Side, board: [[Piece?]]) -> Bool {

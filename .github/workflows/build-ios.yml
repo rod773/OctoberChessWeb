@@ -1,1 +1,46 @@
+name: Build iOS
 
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
+
+      - name: Generate Xcode project
+        run: |
+          cd OctoberChessiOS
+          xcodegen generate
+
+      - name: Build
+        run: |
+          cd OctoberChessiOS
+          xcodebuild build \
+            -project OctoberChess.xcodeproj \
+            -scheme OctoberChess \
+            -destination 'platform=iOS Simulator,name=iPhone 15,OS=17.5' \
+            -configuration Debug \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload build artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OctoberChess-build
+          path: OctoberChessiOS/build/Products/Debug-iphonesimulator/OctoberChess.app
+          retention-days: 7

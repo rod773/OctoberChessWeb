@@ -839,14 +839,17 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
       const boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -.08);
       const hitPt      = new THREE.Vector3();
       const raycaster  = new THREE.Raycaster();
-      let dragDist = 0, pdx = 0, pdy = 0;
+      let dragDist = 0, pdx = 0, pdy = 0, pdTime = 0;
 
-      const onPD = (e: PointerEvent) => { pdx = e.clientX; pdy = e.clientY; dragDist = 0; };
+      const onPD = (e: PointerEvent) => { pdx = e.clientX; pdy = e.clientY; dragDist = 0; pdTime = Date.now(); };
       const onPM = (e: PointerEvent) => {
         dragDist = Math.hypot(e.clientX - pdx, e.clientY - pdy);
       };
       const onPU = (e: PointerEvent) => {
-        if (dragDist > 6) return; // was a drag, not a click
+        const elapsed = Date.now() - pdTime;
+        // On mobile, even a tap causes slight movement (~10-30px).
+        // Use time + distance: short taps with small movement are clicks.
+        if (dragDist > 20 && elapsed > 100) return; // was a drag, not a click
         const rect = canvas.getBoundingClientRect();
         const nx = ((e.clientX - rect.left) / rect.width)  *  2 - 1;
         const ny = ((e.clientY - rect.top)  / rect.height) * -2 + 1;
@@ -869,6 +872,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         }
       };
 
+      canvas.style.touchAction = 'none';
       canvas.addEventListener('pointerdown', onPD);
       canvas.addEventListener('pointermove', onPM);
       canvas.addEventListener('pointerup',   onPU);

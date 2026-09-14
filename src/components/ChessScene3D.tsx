@@ -110,7 +110,7 @@ export default function ChessScene3D() {
           />
 
           <div className="relative rounded-xl overflow-hidden shadow-[0_0_60px_rgba(201,168,76,0.15)] border border-[#2a2215]">
-            <canvas ref={canvasRef} className="w-full aspect-square block" />
+            <canvas ref={canvasRef} className="w-full aspect-square block" style={{ touchAction: 'none' }} />
             <div className="absolute inset-0 pointer-events-none rounded-xl border border-[#c9a84c]/10" />
           </div>
 

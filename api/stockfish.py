@@ -38,6 +38,7 @@ class StockfishLite:
         # Look for bundled binary relative to this file
         current_dir = Path(__file__).parent
         bundled_paths = [
+            current_dir / "bin" / "stockfish" / "stockfish-ubuntu-x86-64-sse41-popcnt",
             current_dir / "bin" / "stockfish" / "stockfish-ubuntu-x86-64-avx2",
             current_dir / "bin" / "stockfish",
             current_dir / "stockfish",

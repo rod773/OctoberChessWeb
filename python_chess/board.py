@@ -38,15 +38,18 @@ class Piece:
         return s.upper() if self.color == Color.WHITE else s
 
     def __str__(self) -> str:
-        symbols = {
-            PieceType.KING: {"w": "\u2654", "b": "\u265A"},
-            PieceType.QUEEN: {"w": "\u2655", "b": "\u265B"},
-            PieceType.ROOK: {"w": "\u2656", "b": "\u265C"},
-            PieceType.BISHOP: {"w": "\u2657", "b": "\u265D"},
-            PieceType.KNIGHT: {"w": "\u2658", "b": "\u265E"},
-            PieceType.PAWN: {"w": "\u2659", "b": "\u265F"},
-        }
-        return symbols[self.piece_type][self.color.value]
+        return self.display()
+
+    def ascii_symbol(self) -> str:
+        """ASCII-only symbol for Windows console compatibility."""
+        return {
+            PieceType.KING: {"w": "K", "b": "k"},
+            PieceType.QUEEN: {"w": "Q", "b": "q"},
+            PieceType.ROOK: {"w": "R", "b": "r"},
+            PieceType.BISHOP: {"w": "B", "b": "b"},
+            PieceType.KNIGHT: {"w": "N", "b": "n"},
+            PieceType.PAWN: {"w": "P", "b": "p"},
+        }[self.piece_type][self.color.value]
 
 
 @dataclass
@@ -117,7 +120,9 @@ class CastlingRights:
 class Board:
     """8x8 chess board representation."""
 
-    def __init__(self):
+    INITIAL_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
+    def __init__(self, fen: Optional[str] = None):
         self.grid: List[List[Optional[Piece]]] = [[None] * 8 for _ in range(8)]
         self.turn = Color.WHITE
         self.castling = CastlingRights()
@@ -125,6 +130,63 @@ class Board:
         self.halfmove_clock = 0
         self.fullmove_number = 1
         self.move_history: List[Tuple[Move, Optional[Piece]]] = []
+
+        if fen:
+            self._load_fen(fen)
+        else:
+            self._load_fen(self.INITIAL_FEN)
+
+    def _load_fen(self, fen: str):
+        """Load position from FEN string."""
+        parts = fen.split()
+        if len(parts) < 4:
+            raise ValueError(f"Invalid FEN: {fen}")
+
+        # Piece placement
+        ranks = parts[0].split("/")
+        if len(ranks) != 8:
+            raise ValueError(f"Invalid FEN rank count: {len(ranks)}")
+
+        for rank_idx, rank_str in enumerate(ranks):
+            rank = 7 - rank_idx
+            file_idx = 0
+            for char in rank_str:
+                if char.isdigit():
+                    file_idx += int(char)
+                else:
+                    if file_idx >= 8:
+                        break
+                    color = Color.WHITE if char.isupper() else Color.BLACK
+                    piece_type = PieceType(char.lower())
+                    self.grid[file_idx][rank] = Piece(piece_type, color)
+                    file_idx += 1
+
+        # Active color
+        self.turn = Color.WHITE if parts[1] == "w" else Color.BLACK
+
+        # Castling
+        castling_str = parts[2]
+        self.castling = CastlingRights(
+            white_kingside="K" in castling_str,
+            white_queenside="Q" in castling_str,
+            black_kingside="k" in castling_str,
+            black_queenside="q" in castling_str,
+        )
+
+        # En passant
+        if parts[3] != "-":
+            files = "abcdefgh"
+            ep_file = files.index(parts[3][0])
+            ep_rank = int(parts[3][1]) - 1
+            self.en_passant_target = (ep_file, ep_rank)
+
+        # Halfmove clock
+        if len(parts) > 4:
+            self.halfmove_clock = int(parts[4])
+
+        # Fullmove number
+        if len(parts) > 5:
+            self.fullmove_number = int(parts[5])
 
     def get_piece(self, file: int, rank: int) -> Optional[Piece]:
         """Get piece at position (file, rank)."""
@@ -213,62 +275,10 @@ class Board:
     @staticmethod
     def from_fen(fen: str) -> "Board":
         """Parse a FEN string and create a Board."""
-        board = Board()
-        parts = fen.split()
-
-        if len(parts) < 4:
-            raise ValueError(f"Invalid FEN: {fen}")
-
-        # Piece placement
-        ranks = parts[0].split("/")
-        if len(ranks) != 8:
-            raise ValueError(f"Invalid FEN rank count: {len(ranks)}")
-
-        for rank_idx, rank_str in enumerate(ranks):
-            rank = 7 - rank_idx
-            file_idx = 0
-            for char in rank_str:
-                if char.isdigit():
-                    file_idx += int(char)
-                else:
-                    if file_idx >= 8:
-                        break
-                    color = Color.WHITE if char.isupper() else Color.BLACK
-                    piece_type = PieceType(char.lower())
-                    board.grid[file_idx][rank] = Piece(piece_type, color)
-                    file_idx += 1
-
-        # Active color
-        board.turn = Color.WHITE if parts[1] == "w" else Color.BLACK
-
-        # Castling
-        castling_str = parts[2]
-        board.castling = CastlingRights(
-            white_kingside="K" in castling_str,
-            white_queenside="Q" in castling_str,
-            black_kingside="k" in castling_str,
-            black_queenside="q" in castling_str,
-        )
-
-        # En passant
-        if parts[3] != "-":
-            files = "abcdefgh"
-            ep_file = files.index(parts[3][0])
-            ep_rank = int(parts[3][1]) - 1
-            board.en_passant_target = (ep_file, ep_rank)
-
-        # Halfmove clock
-        if len(parts) > 4:
-            board.halfmove_clock = int(parts[4])
-
-        # Fullmove number
-        if len(parts) > 5:
-            board.fullmove_number = int(parts[5])
-
-        return board
+        return Board(fen)
 
     def display(self, flipped: bool = False) -> str:
-        """Generate a text representation of the board."""
+        """Generate a text representation of the board using ASCII characters."""
         lines = []
         lines.append("  +---+---+---+---+---+---+---+---+")
 
@@ -280,7 +290,7 @@ class Board:
             for file in files:
                 piece = self.grid[file][rank]
                 if piece:
-                    cell = f" {piece} "
+                    cell = f" {piece.ascii_symbol()} "
                 else:
                     cell = "   "
                 line += cell + "|"

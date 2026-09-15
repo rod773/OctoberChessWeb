@@ -13,37 +13,26 @@ describe('rewards', () => {
 
   describe('recordWin', () => {
     it('increments win count', () => {
-      recordWin(3);
+      recordWin();
       expect(getWins()).toBe(1);
     });
 
     it('unlocks Emerald Realm after 1 win', () => {
-      const unlocks = recordWin(0);
+      const unlocks = recordWin();
       expect(unlocks).toContain('board-emerald');
       expect(isUnlocked('board-emerald')).toBe(true);
     });
 
     it('unlocks Sterling Silver after 3 wins', () => {
-      recordWin(3);
-      recordWin(3);
-      const unlocks = recordWin(3);
+      recordWin();
+      recordWin();
+      const unlocks = recordWin();
       expect(unlocks).toContain('pieces-silver');
     });
 
-    it('does not unlock reward when difficulty too low', () => {
-      // Royal Blue requires minDifficulty 3
-      for (let i = 0; i < 5; i++) recordWin(0);
-      expect(isUnlocked('board-royal-blue')).toBe(false);
-    });
-
-    it('unlocks reward when difficulty meets requirement', () => {
-      for (let i = 0; i < 5; i++) recordWin(3);
-      expect(isUnlocked('board-royal-blue')).toBe(true);
-    });
-
     it('does not unlock same reward twice', () => {
-      recordWin(0); // unlocks board-emerald
-      const second = recordWin(0);
+      recordWin(); // unlocks board-emerald
+      const second = recordWin();
       expect(second).not.toContain('board-emerald');
     });
   });
@@ -54,7 +43,7 @@ describe('rewards', () => {
     });
 
     it('returns true after unlock', () => {
-      recordWin(0);
+      recordWin();
       expect(isUnlocked('board-emerald')).toBe(true);
     });
   });
@@ -67,7 +56,7 @@ describe('rewards', () => {
     });
 
     it('returns next locked reward', () => {
-      recordWin(0); // unlock board-emerald
+      recordWin(); // unlock board-emerald
       const next = getNextReward();
       expect(next).not.toBeNull();
       expect(next!.id).not.toBe('board-emerald');
@@ -75,20 +64,20 @@ describe('rewards', () => {
 
     it('returns null when all unlocked', () => {
       for (const reward of ALL_REWARDS) {
-        // Unlock with high wins and difficulty
+        // Unlock with high wins
         for (let i = 0; i < reward.unlockCondition.wins; i++) {
-          recordWin(10);
+          recordWin();
         }
       }
       // Run recordWin once more to ensure all are unlocked
-      for (let i = 0; i < 50; i++) recordWin(10);
+      for (let i = 0; i < 50; i++) recordWin();
       expect(getNextReward()).toBeNull();
     });
   });
 
   describe('equipReward', () => {
     it('equips unlocked board reward', () => {
-      recordWin(0); // unlock board-emerald
+      recordWin(); // unlock board-emerald
       equipReward('board-emerald');
       const skin = getEquippedSkin('board');
       expect(skin).not.toBeNull();
@@ -96,7 +85,7 @@ describe('rewards', () => {
     });
 
     it('unequips board reward on second call', () => {
-      recordWin(0);
+      recordWin();
       equipReward('board-emerald');
       equipReward('board-emerald');
       const skin = getEquippedSkin('board');
@@ -110,9 +99,9 @@ describe('rewards', () => {
     });
 
     it('equips unlocked piece reward', () => {
-      recordWin(3);
-      recordWin(3);
-      recordWin(3); // 3 wins, unlock pieces-silver
+      recordWin();
+      recordWin();
+      recordWin(); // 3 wins, unlock pieces-silver
       equipReward('pieces-silver');
       const skin = getEquippedSkin('pieces');
       expect(skin).not.toBeNull();
@@ -127,8 +116,8 @@ describe('rewards', () => {
     });
 
     it('returns equipped board accent for both types', () => {
-      // accent-neon-cyber requires 30 wins + minDifficulty 6
-      for (let i = 0; i < 35; i++) recordWin(6);
+      // accent-neon-cyber requires 30 wins
+      for (let i = 0; i < 35; i++) recordWin();
       equipReward('accent-neon-cyber');
       const boardSkin = getEquippedSkin('board');
       expect(boardSkin).not.toBeNull();

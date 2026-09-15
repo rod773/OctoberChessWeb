@@ -3,7 +3,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { RotateCcw, Plus, Crown, BookOpen, MousePointer2, Cog, Timer, Trophy } from 'lucide-react';
-import useChess3D, { DIFFICULTY_LEVELS } from './useChess3D';
+import useChess3D from './useChess3D';
 import useGameTimer, { TIME_CONTROLS } from './useGameTimer';
 import ChatPanel from './ChatPanel';
 import WinMessage from './WinMessage';
@@ -83,8 +83,12 @@ export default function ChessScene3D() {
     gameState,
     handleNewGame,
     handleUndo,
-    difficulty,
-    setDifficulty,
+    depth,
+    setDepth,
+    movetime,
+    setMovetime,
+    gameMode,
+    setGameMode,
     newlyUnlocked,
     clearNewlyUnlocked,
     winDismissed,
@@ -191,7 +195,7 @@ export default function ChessScene3D() {
             </div>
           </motion.div>
 
-          {/* Difficulty */}
+          {/* Game Mode */}
           <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
@@ -199,26 +203,78 @@ export default function ChessScene3D() {
             className="bg-[#111110] rounded-xl p-4 border border-[#1f1c15]"
           >
             <h3 className="flex items-center gap-2 font-semibold text-[#c9a84c] mb-3 text-sm uppercase tracking-wider">
-              <Cog size={14} />
-              Difficulty
+              <Crown size={14} />
+              Game Mode
             </h3>
-            <select
-              value={difficulty}
-              onChange={(e) => setDifficulty(Number(e.target.value))}
-              className="w-full bg-[#1a1812] text-[#c9a84c] border border-[#2a2215] rounded-lg px-3 py-2.5 text-sm font-medium focus:outline-none focus:border-[#c9a84c]/50 cursor-pointer appearance-none"
-              style={{
-                backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23c9a84c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E")`,
-                backgroundRepeat: 'no-repeat',
-                backgroundPosition: 'right 12px center',
-              }}
-            >
-              {DIFFICULTY_LEVELS.map((level, i) => (
-                <option key={i} value={i} className="bg-[#1a1812] text-[#c9a84c]">
-                  {level.label}
-                </option>
-              ))}
-            </select>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setGameMode('ai')}
+                className={`flex-1 py-2.5 px-4 rounded-lg text-sm font-medium transition-colors ${
+                  gameMode === 'ai'
+                    ? 'bg-[#c9a84c] text-[#0a0a0a]'
+                    : 'bg-[#1a1812] text-[#c9a84c] border border-[#2a2215]'
+                }`}
+              >
+                vs AI
+              </button>
+              <button
+                onClick={() => setGameMode('local')}
+                className={`flex-1 py-2.5 px-4 rounded-lg text-sm font-medium transition-colors ${
+                  gameMode === 'local'
+                    ? 'bg-[#c9a84c] text-[#0a0a0a]'
+                    : 'bg-[#1a1812] text-[#c9a84c] border border-[#2a2215]'
+                }`}
+              >
+                Local
+              </button>
+            </div>
           </motion.div>
+
+          {/* AI Settings */}
+          {gameMode === 'ai' && (
+            <motion.div
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.5, delay: 0.4 }}
+              className="bg-[#111110] rounded-xl p-4 border border-[#1f1c15]"
+            >
+              <h3 className="flex items-center gap-2 font-semibold text-[#c9a84c] mb-3 text-sm uppercase tracking-wider">
+                <Cog size={14} />
+                AI Settings
+              </h3>
+              <div className="space-y-4">
+                <div>
+                  <div className="flex justify-between text-xs text-[#7a6a40] mb-2">
+                    <span>Depth</span>
+                    <span className="text-[#c9a84c] font-mono">{depth} plies</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={20}
+                    value={depth}
+                    onChange={(e) => setDepth(Number(e.target.value))}
+                    className="w-full h-2 bg-[#1a1812] rounded-lg appearance-none cursor-pointer accent-[#c9a84c]"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-xs text-[#7a6a40] mb-2">
+                    <span>Move Time</span>
+                    <span className="text-[#c9a84c] font-mono">{movetime}ms</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={500}
+                    max={10000}
+                    step={500}
+                    value={movetime}
+                    onChange={(e) => setMovetime(Number(e.target.value))}
+                    className="w-full h-2 bg-[#1a1812] rounded-lg appearance-none cursor-pointer accent-[#c9a84c]"
+                  />
+                </div>
+              </div>
+            </motion.div>
+          )}
 
           {/* Time Control */}
           <motion.div

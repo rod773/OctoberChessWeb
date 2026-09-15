@@ -13,24 +13,7 @@ import {
 import { getBestMoveAsync } from '@/lib/aiWorkerClient';
 import { preloadPieceModels } from '@/lib/gltfLoader';
 import { recordWin, getEquippedSkin } from '@/lib/rewards';
-import { recordGameResult, getAISkillMultiplier } from '@/lib/learning';
 import type useGameTimer from './useGameTimer';
-
-export const DIFFICULTY_LEVELS = [
-  { label: 'Beginner (4 plies)',      depth: 4,  timeLimit: 2000  },
-  { label: 'Easy (5 plies)',          depth: 5,  timeLimit: 4000  },
-  { label: 'Medium (6 plies)',        depth: 6,  timeLimit: 8000  },
-  { label: 'Hard (7 plies)',          depth: 7,  timeLimit: 15000 },
-  { label: 'Expert (8 plies)',        depth: 8,  timeLimit: 25000 },
-  { label: 'Master (9 plies)',        depth: 9,  timeLimit: 40000 },
-  { label: 'Grandmaster (10 plies)',  depth: 10, timeLimit: 60000 },
-  { label: 'Champion (11 plies)',     depth: 11, timeLimit: 90000 },
-  { label: 'Legend (12 plies)',       depth: 12, timeLimit: 150000 },
-  { label: 'Immortal (14 plies)',     depth: 14, timeLimit: 240000 },
-  { label: 'God (16 plies)',          depth: 16, timeLimit: 360000 },
-] as const;
-
-const DEFAULT_DIFFICULTY = 3;
 
 // ---------------------------------------------------------------------------
 // Lathe profiles — classic Staunton-style silhouettes
@@ -317,15 +300,32 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
   const [status, setStatus]         = useState('Your turn');
   const [winDismissed, setWinDismissed] = useState(false);
   const [history, setHistory]       = useState<string[]>([]);
-  const [difficulty, setDifficultyState] = useState<number>(() => {
+  const [depth, setDepthState] = useState<number>(() => {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('chess-difficulty');
+      const saved = localStorage.getItem('chess-depth');
       if (saved !== null) {
         const n = parseInt(saved, 10);
-        if (n >= 0 && n < DIFFICULTY_LEVELS.length) return n;
+        if (n >= 1 && n <= 20) return n;
       }
     }
-    return DEFAULT_DIFFICULTY;
+    return 10;
+  });
+  const [movetime, setMovetimeState] = useState<number>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('chess-movetime');
+      if (saved !== null) {
+        const n = parseInt(saved, 10);
+        if (n >= 500 && n <= 10000) return n;
+      }
+    }
+    return 3000;
+  });
+  const [gameMode, setGameModeState] = useState<'ai' | 'local'>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('chess-gameMode');
+      if (saved === 'ai' || saved === 'local') return saved;
+    }
+    return 'ai';
   });
 
   const syncUI = useCallback((s: GameState, h: string[], ai: boolean, st: string) => {
@@ -335,9 +335,19 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     if (st) setStatus(st);
   }, []);
 
-  const setDifficulty = useCallback((idx: number) => {
-    setDifficultyState(idx);
-    localStorage.setItem('chess-difficulty', String(idx));
+  const setDepth = useCallback((val: number) => {
+    setDepthState(val);
+    localStorage.setItem('chess-depth', String(val));
+  }, []);
+
+  const setMovetime = useCallback((val: number) => {
+    setMovetimeState(val);
+    localStorage.setItem('chess-movetime', String(val));
+  }, []);
+
+  const setGameMode = useCallback((mode: 'ai' | 'local') => {
+    setGameModeState(mode);
+    localStorage.setItem('chess-gameMode', mode);
   }, []);
 
   // ---- highlights ----
@@ -590,7 +600,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     aiRef.current = true;
     syncUI(gs, hist, true, 'AI thinking...');
     try {
-      const aiMove = await getBestMoveAsync(gs, 'black', DIFFICULTY_LEVELS[difficulty].depth, DIFFICULTY_LEVELS[difficulty].timeLimit, getAISkillMultiplier());
+      const aiMove = await getBestMoveAsync(gs, 'black', depth, movetime);
       if (aiMove) {
         // Stockfish only returns from/to — detect castling and en passant
         const movingPiece = gs.board[aiMove.from.x][aiMove.from.y];
@@ -619,14 +629,8 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         let st = 'Your turn';
         if (isCheckmate(next, 'white')) {
           st = 'Checkmate — AI wins!';
-          // Learning: record loss and auto-adjust difficulty
-          const newDiff = recordGameResult('loss', difficulty);
-          if (newDiff !== difficulty) setDifficulty(newDiff);
         } else if (isStalemate(next, 'white')) {
           st = 'Draw by stalemate';
-          // Learning: record draw
-          const newDiff = recordGameResult('draw', difficulty);
-          if (newDiff !== difficulty) setDifficulty(newDiff);
         } else if (isInCheck(next, 'white')) {
           st = 'Check! Your turn';
         }
@@ -638,8 +642,6 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         }
       } else {
         aiRef.current = false;
-        const newDiff = recordGameResult('draw', difficulty);
-        if (newDiff !== difficulty) setDifficulty(newDiff);
         syncUI(gs, hist, false, 'Draw by stalemate');
         if (timerHook) timerHook.stopTimer();
       }
@@ -649,7 +651,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
       syncUI(gs, hist, false, 'Error — AI failed. Try again.');
       if (timerHook) timerHook.stopTimer();
     }
-  }, [syncUI, moveMesh, syncPiecesWithBoard, difficulty, timerHook]);
+  }, [syncUI, moveMesh, syncPiecesWithBoard, depth, movetime, timerHook]);
 
   // ---- execute player move ----
   const executeMove = useCallback((move: Move) => {
@@ -669,19 +671,13 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     setSelSq(null); setVm([]);
     if (isCheckmate(next, 'black')) {
       // Record win for rewards
-      const unlocked = recordWin(difficulty);
+      const unlocked = recordWin();
       if (unlocked.length > 0) setNewlyUnlocked(unlocked);
-      // Learning: record win and auto-adjust difficulty
-      const newDiff = recordGameResult('win', difficulty);
-      if (newDiff !== difficulty) setDifficulty(newDiff);
       syncUI(next, nh, false, 'Congratulations! You win by checkmate!');
       if (timerHook) timerHook.stopTimer();
       return;
     }
     if (isStalemate(next, 'black')) {
-      // Learning: record draw
-      const newDiff = recordGameResult('draw', difficulty);
-      if (newDiff !== difficulty) setDifficulty(newDiff);
       syncUI(next, nh, false, 'Draw by stalemate');
       if (timerHook) timerHook.stopTimer();
       return;
@@ -691,7 +687,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     // Switch timer to black's turn after player moves
     if (timerHook) timerHook.switchTurn('black');
     doAiMove(next, nh);
-  }, [syncUI, doAiMove, moveMesh, syncPiecesWithBoard, clearHL, refreshColors, difficulty, timerHook]);
+  }, [syncUI, doAiMove, moveMesh, syncPiecesWithBoard, clearHL, refreshColors, timerHook]);
 
   // ---- click handler (always latest via ref) ----
   const handleSquareClick = useCallback((pos: Position) => {
@@ -1032,7 +1028,8 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
 
   return {
     canvasRef, gameStatus: status, isThinking, moveHistory: history,
-    gameState, handleNewGame, handleUndo, difficulty, setDifficulty,
+    gameState, handleNewGame, handleUndo,
+    depth, setDepth, movetime, setMovetime, gameMode, setGameMode,
     newlyUnlocked, clearNewlyUnlocked: () => setNewlyUnlocked([]),
     winDismissed, dismissWin: () => setWinDismissed(true),
   };

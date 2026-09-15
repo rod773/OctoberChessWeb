@@ -5,7 +5,7 @@ export interface Reward {
   name: string;
   description: string;
   type: 'board' | 'pieces' | 'boardAccent';
-  unlockCondition: { wins: number; minDifficulty?: number };
+  unlockCondition: { wins: number };
   colors: {
     darkSquare?: number;
     lightSquare?: number;
@@ -31,7 +31,7 @@ export const ALL_REWARDS: Reward[] = [
     name: 'Royal Blue',
     description: 'Deep ocean board',
     type: 'board',
-    unlockCondition: { wins: 5, minDifficulty: 3 },
+    unlockCondition: { wins: 5 },
     colors: { darkSquare: 0x1e3a5f, lightSquare: 0x7dd3fc, base: 0x0c1929, border: 0x2563eb },
   },
   {
@@ -47,7 +47,7 @@ export const ALL_REWARDS: Reward[] = [
     name: 'Obsidian Night',
     description: 'Dark volcanic glass',
     type: 'board',
-    unlockCondition: { wins: 20, minDifficulty: 4 },
+    unlockCondition: { wins: 20 },
     colors: { darkSquare: 0x1c1917, lightSquare: 0x44403c, base: 0x0c0a09, border: 0x78716c },
   },
   {
@@ -55,7 +55,7 @@ export const ALL_REWARDS: Reward[] = [
     name: 'Crimson Throne',
     description: 'Blood red board',
     type: 'board',
-    unlockCondition: { wins: 30, minDifficulty: 5 },
+    unlockCondition: { wins: 30 },
     colors: { darkSquare: 0x7f1d1d, lightSquare: 0xfca5a5, base: 0x450a0a, border: 0xdc2626 },
   },
   // Piece skins
@@ -72,7 +72,7 @@ export const ALL_REWARDS: Reward[] = [
     name: 'Royal Purple',
     description: 'Majestic purple pieces',
     type: 'pieces',
-    unlockCondition: { wins: 8, minDifficulty: 4 },
+    unlockCondition: { wins: 8 },
     colors: { white: 0xb366ff, black: 0x2d1b4e },
   },
   {
@@ -80,7 +80,7 @@ export const ALL_REWARDS: Reward[] = [
     name: 'Pure Gold',
     description: 'Solid gold pieces',
     type: 'pieces',
-    unlockCondition: { wins: 15, minDifficulty: 4 },
+    unlockCondition: { wins: 15 },
     colors: { white: 0xffd700, black: 0x3d2b00 },
   },
   {
@@ -88,7 +88,7 @@ export const ALL_REWARDS: Reward[] = [
     name: 'Neon Glow',
     description: 'Electric neon pieces',
     type: 'pieces',
-    unlockCondition: { wins: 20, minDifficulty: 5 },
+    unlockCondition: { wins: 20 },
     colors: { white: 0x00ffcc, black: 0xff006e },
   },
   {
@@ -96,7 +96,7 @@ export const ALL_REWARDS: Reward[] = [
     name: 'Frozen Ice',
     description: 'Crystalline ice pieces',
     type: 'pieces',
-    unlockCondition: { wins: 25, minDifficulty: 5 },
+    unlockCondition: { wins: 25 },
     colors: { white: 0xbfdbfe, black: 0x1e3a5f },
   },
   // Board accent (combined board + pieces)
@@ -105,7 +105,7 @@ export const ALL_REWARDS: Reward[] = [
     name: 'Cyber Neon',
     description: 'Full neon board & pieces',
     type: 'boardAccent',
-    unlockCondition: { wins: 30, minDifficulty: 6 },
+    unlockCondition: { wins: 30 },
     colors: {
       darkSquare: 0x0a0a2e, lightSquare: 0x1a1a4e,
       base: 0x050520, border: 0x00ffcc,
@@ -118,7 +118,6 @@ const STORAGE_KEY = 'chess-rewards';
 
 interface RewardsData {
   wins: number;
-  maxDifficultyUsed: number;
   unlockedIds: string[];
   equippedBoard: string | null;
   equippedPieces: string | null;
@@ -127,16 +126,16 @@ interface RewardsData {
 
 function loadRewards(): RewardsData {
   if (typeof window === 'undefined') {
-    return { wins: 0, maxDifficultyUsed: 0, unlockedIds: [], equippedBoard: null, equippedPieces: null, equippedBoardAccent: null };
+    return { wins: 0, unlockedIds: [], equippedBoard: null, equippedPieces: null, equippedBoardAccent: null };
   }
   const raw = localStorage.getItem(STORAGE_KEY);
   if (!raw) {
-    return { wins: 0, maxDifficultyUsed: 0, unlockedIds: [], equippedBoard: null, equippedPieces: null, equippedBoardAccent: null };
+    return { wins: 0, unlockedIds: [], equippedBoard: null, equippedPieces: null, equippedBoardAccent: null };
   }
   try {
     return JSON.parse(raw);
   } catch {
-    return { wins: 0, maxDifficultyUsed: 0, unlockedIds: [], equippedBoard: null, equippedPieces: null, equippedBoardAccent: null };
+    return { wins: 0, unlockedIds: [], equippedBoard: null, equippedPieces: null, equippedBoardAccent: null };
   }
 }
 
@@ -154,20 +153,15 @@ export function getWins(): number {
   return loadRewards().wins;
 }
 
-export function recordWin(difficultyIndex: number): string[] {
+export function recordWin(): string[] {
   const data = loadRewards();
   data.wins += 1;
-  if (difficultyIndex > data.maxDifficultyUsed) {
-    data.maxDifficultyUsed = difficultyIndex;
-  }
 
   const newUnlocks: string[] = [];
   for (const reward of ALL_REWARDS) {
     if (data.unlockedIds.includes(reward.id)) continue;
     const meetsWins = data.wins >= reward.unlockCondition.wins;
-    const meetsDiff = !reward.unlockCondition.minDifficulty ||
-      data.maxDifficultyUsed >= reward.unlockCondition.minDifficulty;
-    if (meetsWins && meetsDiff) {
+    if (meetsWins) {
       data.unlockedIds.push(reward.id);
       newUnlocks.push(reward.id);
     }

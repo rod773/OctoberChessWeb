@@ -5,7 +5,7 @@
  * stockfish.js runs directly as the Web Worker (as designed by its authors).
  * Protocol translation (GameState <-> UCI/FEN) happens here on the main thread.
  *
- * Also supports Python backend mode via pythonApiClient.
+ * Also supports Python backend via Next.js API routes.
  * The getBestMoveAsync function automatically tries Python backend first,
  * then falls back to local WASM if unavailable.
  *
@@ -16,7 +16,7 @@
  */
 
 import { GameState, Move, Side } from './chess';
-import { pythonClient, backendStateToGameState, backendMoveToUci } from './pythonApiClient';
+import { pythonClient, backendMoveToUci, boardToFenForApi } from './pythonApiClient';
 
 type PendingRequest = {
   resolve: (move: Move | null) => void;
@@ -247,22 +247,14 @@ export async function getBestMoveAsync(
   timeLimit: number = 5000,
   skillMultiplier: number = 1.0,
 ): Promise<Move | null> {
-  // Try Python backend first
+  // Try Python backend first (internal API routes or external)
   try {
     const isAvailable = await pythonClient.isAvailable();
     if (isAvailable) {
-      // Send current position to backend
-      const fen = boardToFEN(state);
-      await fetch('http://localhost:8000/api/game/new', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ player_color: aiSide === 'white' ? 'black' : 'white' }),
-      });
-
-      // Get AI move from Python backend
-      const response = await pythonClient.getAiMove();
-      if (response.success && response.move) {
-        return backendMoveToUci(response.move);
+      const fen = boardToFenForApi(state);
+      const response = await pythonClient.analyze(fen, depth, timeLimit);
+      if (response.bestmove && response.bestmove !== '0000') {
+        return backendMoveToUci(response.bestmove);
       }
     }
   } catch (e) {

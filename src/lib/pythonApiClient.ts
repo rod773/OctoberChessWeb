@@ -2,202 +2,166 @@
  * pythonApiClient.ts
  *
  * TypeScript client for the Python Stockfish backend.
- * Communicates via REST API and WebSocket with the FastAPI server.
+ * Communicates via Next.js API routes (serverless) or external backend.
  *
- * Falls back to local Stockfish WASM if backend is unavailable.
+ * Auto-detects:
+ * 1. Internal Next.js API routes (/api/stockfish)
+ * 2. External Python backend (NEXT_PUBLIC_CHESS_API_URL)
+ * 3. Falls back to local Stockfish WASM
  */
 
 import { GameState, Move, Side } from './chess';
 
-// Backend URL - defaults to local, configurable via env
-const API_BASE = process.env.NEXT_PUBLIC_CHESS_API_URL || 'http://localhost:8000';
-const WS_BASE = process.env.NEXT_PUBLIC_CHESS_WS_URL || 'ws://localhost:8000';
+// API endpoints - internal routes take priority
+const INTERNAL_API = '/api/stockfish';
+const EXTERNAL_API = process.env.NEXT_PUBLIC_CHESS_API_URL || 'http://localhost:8000';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-interface BackendGameState {
-  fen: string;
-  turn: string;
-  is_check: boolean;
-  is_checkmate: boolean;
-  is_stalemate: boolean;
-  is_draw: boolean;
-  is_game_over: boolean;
-  result: string;
-  move_history: string[];
-  legal_moves: string[];
-  player_color: string;
-}
-
-interface AiMoveResponse {
-  success: boolean;
-  move?: string;
-  san?: string;
+interface StockfishResponse {
+  bestmove: string | null;
   ponder?: string;
   score_cp?: number;
   score_mate?: number;
   depth?: number;
   pv?: string[];
-  think_time?: number;
-  state?: BackendGameState;
   error?: string;
 }
 
-interface MoveResponse {
-  success: boolean;
-  san?: string;
-  state?: BackendGameState;
-  error?: string;
+interface HealthResponse {
+  status: string;
+  engine_available: boolean;
+  engine_path?: string;
 }
 
 // ---------------------------------------------------------------------------
-// REST API Client
+// API Client
 // ---------------------------------------------------------------------------
 
 class PythonChessClient {
-  private baseUrl: string;
-  private wsUrl: string;
-  private ws: WebSocket | null = null;
-  private wsCallbacks: Map<string, (data: any) => void> = new Map();
-  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private apiBase: string | null = null;
+  private checked = false;
 
-  constructor(baseUrl: string = API_BASE, wsUrl: string = WS_BASE) {
-    this.baseUrl = baseUrl;
-    this.wsUrl = wsUrl;
-  }
+  /**
+   * Detect which API endpoint is available.
+   * Tries internal routes first, then external backend.
+   */
+  private async detectEndpoint(): Promise<string | null> {
+    if (this.checked && this.apiBase !== undefined) {
+      return this.apiBase;
+    }
 
-  // ---- Health check ----
-
-  async isAvailable(): Promise<boolean> {
+    // Try internal Next.js API route first
     try {
-      const res = await fetch(`${this.baseUrl}/api/health`, {
+      const res = await fetch(`${INTERNAL_API}?action=health`, {
         signal: AbortSignal.timeout(3000),
       });
-      const data = await res.json();
-      return data.status === 'ok' && data.engine_available;
-    } catch {
-      return false;
-    }
-  }
-
-  // ---- Game state ----
-
-  async getState(): Promise<BackendGameState | null> {
-    try {
-      const res = await fetch(`${this.baseUrl}/api/game/state`);
-      if (!res.ok) return null;
-      return await res.json();
-    } catch {
-      return null;
-    }
-  }
-
-  // ---- Make move ----
-
-  async makeMove(moveUci: string): Promise<MoveResponse> {
-    const res = await fetch(`${this.baseUrl}/api/game/move`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ move: moveUci }),
-    });
-    return await res.json();
-  }
-
-  // ---- Get AI move ----
-
-  async getAiMove(): Promise<AiMoveResponse> {
-    const res = await fetch(`${this.baseUrl}/api/game/ai-move`, {
-      method: 'POST',
-    });
-    return await res.json();
-  }
-
-  // ---- New game ----
-
-  async newGame(playerColor: string = 'white'): Promise<BackendGameState | null> {
-    const res = await fetch(`${this.baseUrl}/api/game/new`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ player_color: playerColor }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data.state;
-  }
-
-  // ---- Legal moves ----
-
-  async getLegalMoves(square?: string): Promise<string[]> {
-    const url = square
-      ? `${this.baseUrl}/api/game/legal-moves?square=${square}`
-      : `${this.baseUrl}/api/game/legal-moves`;
-    const res = await fetch(url);
-    const data = await res.json();
-    return data.moves || [];
-  }
-
-  // ---- Evaluate ----
-
-  async evaluate(depth: number = 20): Promise<any> {
-    const res = await fetch(`${this.baseUrl}/api/game/evaluate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ depth }),
-    });
-    return await res.json();
-  }
-
-  // ---- WebSocket ----
-
-  connectWebSocket(): void {
-    if (this.ws?.readyState === WebSocket.OPEN) return;
-
-    try {
-      this.ws = new WebSocket(`${this.wsUrl}/ws/game`);
-
-      this.ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data);
-          const callback = this.wsCallbacks.get(msg.type);
-          if (callback) callback(msg.data);
-        } catch (e) {
-          console.error('[WS] Parse error:', e);
+      if (res.ok) {
+        const data: HealthResponse = await res.json();
+        if (data.engine_available) {
+          this.apiBase = INTERNAL_API;
+          this.checked = true;
+          console.log('[CHESS] Using internal Python API');
+          return this.apiBase;
         }
-      };
+      }
+    } catch {}
 
-      this.ws.onclose = () => {
-        // Auto-reconnect after 3 seconds
-        this.reconnectTimer = setTimeout(() => this.connectWebSocket(), 3000);
-      };
+    // Try external backend
+    try {
+      const res = await fetch(`${EXTERNAL_API}/api/health`, {
+        signal: AbortSignal.timeout(3000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.engine_available) {
+          this.apiBase = EXTERNAL_API;
+          this.checked = true;
+          console.log('[CHESS] Using external Python backend');
+          return this.apiBase;
+        }
+      }
+    } catch {}
 
-      this.ws.onerror = (e) => {
-        console.error('[WS] Error:', e);
+    // No backend available
+    this.apiBase = null;
+    this.checked = true;
+    console.log('[CHESS] No Python backend, using WASM');
+    return null;
+  }
+
+  /**
+   * Check if Python backend is available.
+   */
+  async isAvailable(): Promise<boolean> {
+    const endpoint = await this.detectEndpoint();
+    return endpoint !== null;
+  }
+
+  /**
+   * Analyze position using Stockfish.
+   */
+  async analyze(fen: string, depth: number = 15, movetime: number = 2000): Promise<StockfishResponse> {
+    const endpoint = await this.detectEndpoint();
+    if (!endpoint) {
+      return { bestmove: null, error: 'No backend available' };
+    }
+
+    try {
+      const isInternal = endpoint === INTERNAL_API;
+      const url = isInternal
+        ? `${endpoint}?action=analyze`
+        : `${endpoint}/api/game/evaluate`;
+
+      const body = isInternal
+        ? { fen, depth, movetime }
+        : { depth };
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+      if (!res.ok) {
+        return { bestmove: null, error: `API error: ${res.status}` };
+      }
+
+      const data = await res.json();
+      return {
+        bestmove: data.bestmove,
+        ponder: data.ponder,
+        score_cp: data.score_cp,
+        score_mate: data.score_mate,
+        depth: data.depth,
+        pv: data.pv,
+        error: data.error,
       };
     } catch (e) {
-      console.error('[WS] Connection failed:', e);
+      return { bestmove: null, error: String(e) };
     }
   }
 
-  disconnectWebSocket(): void {
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
+  /**
+   * Get health status.
+   */
+  async health(): Promise<HealthResponse> {
+    const endpoint = await this.detectEndpoint();
+    if (!endpoint) {
+      return { status: 'unavailable', engine_available: false };
     }
-    if (this.ws) {
-      this.ws.close();
-      this.ws = null;
-    }
-  }
 
-  onWsMessage(type: string, callback: (data: any) => void): void {
-    this.wsCallbacks.set(type, callback);
-  }
-
-  sendWsMessage(type: string, data: any = {}): void {
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type, ...data }));
+    try {
+      const res = await fetch(
+        endpoint === INTERNAL_API
+          ? `${endpoint}?action=health`
+          : `${endpoint}/api/health`
+      );
+      return await res.json();
+    } catch {
+      return { status: 'error', engine_available: false };
     }
   }
 }
@@ -206,68 +170,8 @@ class PythonChessClient {
 export const pythonClient = new PythonChessClient();
 
 // ---------------------------------------------------------------------------
-// Conversion helpers (Backend -> Frontend types)
+// Conversion helpers
 // ---------------------------------------------------------------------------
-
-export function backendStateToGameState(state: BackendGameState): GameState {
-  // Parse FEN to get board state
-  const parts = state.fen.split(' ');
-  const boardPart = parts[0];
-  const turn = parts[1] === 'w' ? 'white' : 'black';
-
-  // Parse piece placement
-  const board: (any)[][] = Array(8).fill(null).map(() => Array(8).fill(null));
-  const pieceMap: Record<string, string> = {
-    p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king',
-  };
-
-  const ranks = boardPart.split('/');
-  for (let r = 0; r < 8; r++) {
-    let file = 0;
-    for (const ch of ranks[r]) {
-      if (ch >= '1' && ch <= '8') {
-        file += parseInt(ch);
-      } else {
-        const side = ch === ch.toUpperCase() ? 'white' : 'black';
-        const type = pieceMap[ch.toLowerCase()];
-        board[file][7 - r] = { type, side, moved: true };
-        file++;
-      }
-    }
-  }
-
-  // Parse castling
-  const castlingStr = parts[2];
-  const castlingRights = {
-    whiteKingside: castlingStr.includes('K'),
-    whiteQueenside: castlingStr.includes('Q'),
-    blackKingside: castlingStr.includes('k'),
-    blackQueenside: castlingStr.includes('q'),
-  };
-
-  // Parse en passant
-  let enPassantTarget: { x: number; y: number } | null = null;
-  if (parts[3] !== '-') {
-    const files = 'abcdefgh';
-    enPassantTarget = {
-      x: files.indexOf(parts[3][0]),
-      y: parseInt(parts[3][1]) - 1,
-    };
-  }
-
-  return {
-    board: board as any,
-    turn: turn as Side,
-    moveHistory: [], // SAN strings from backend, not Move objects
-    castlingRights,
-    enPassantTarget,
-    _game: null as any, // Not needed when using backend
-  };
-}
-
-export function uciToBackendMove(uci: string): string {
-  return uci; // Already in UCI format
-}
 
 export function backendMoveToUci(move: string): Move | null {
   if (!move || move.length < 4) return null;
@@ -280,3 +184,48 @@ export function backendMoveToUci(move: string): Move | null {
       : undefined,
   };
 }
+
+export function boardToFenForApi(state: any): string {
+  // Generate FEN from game state
+  const PIECE_MAP: Record<string, string> = {
+    pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k',
+  };
+  const FILES = 'abcdefgh';
+
+  let fen = '';
+  for (let y = 7; y >= 0; y--) {
+    let empty = 0;
+    for (let x = 0; x < 8; x++) {
+      const p = state.board?.[x]?.[y];
+      if (p) {
+        if (empty > 0) { fen += empty; empty = 0; }
+        const ch = PIECE_MAP[p.type] || '?';
+        fen += p.side === 'white' ? ch.toUpperCase() : ch;
+      } else {
+        empty++;
+      }
+    }
+    if (empty > 0) fen += empty;
+    if (y > 0) fen += '/';
+  }
+
+  fen += ' ' + (state.turn === 'white' ? 'w' : 'b');
+
+  const cr = state.castlingRights;
+  let castle = '';
+  if (cr?.whiteKingside) castle += 'K';
+  if (cr?.whiteQueenside) castle += 'Q';
+  if (cr?.blackKingside) castle += 'k';
+  if (cr?.blackQueenside) castle += 'q';
+  fen += ' ' + (castle || '-');
+
+  if (state.enPassantTarget) {
+    fen += ' ' + FILES[state.enPassantTarget.x] + (state.enPassantTarget.y + 1);
+  } else {
+    fen += ' -';
+  }
+
+  fen += ' 0 ' + Math.floor((state.moveHistory?.length || 0) / 2 + 1);
+  return fen;
+}
+

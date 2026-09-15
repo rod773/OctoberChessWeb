@@ -11,12 +11,23 @@
       "config": {
         "includeFiles": ["api/bin/**"]
       }
+    },
+    {
+      "src": "api/chess_binary.py",
+      "use": "@vercel/python",
+      "config": {
+        "includeFiles": ["api/bin/**"]
+      }
     }
   ],
   "routes": [
     {
       "src": "/api/stockfish(.*)",
       "dest": "/api/stockfish.py"
+    },
+    {
+      "src": "/api/chess_binary(.*)",
+      "dest": "/api/chess_binary.py"
     },
     {
       "src": "/api/(.*)",

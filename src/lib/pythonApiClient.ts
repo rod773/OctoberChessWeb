@@ -13,7 +13,8 @@
 import { GameState, Move, Side } from './chess';
 
 // API endpoints - internal routes take priority
-const INTERNAL_API = '/api/stockfish';
+const INTERNAL_STOCKFISH_API = '/api/stockfish';
+const INTERNAL_BINARY_API = '/api/chess_binary';
 const EXTERNAL_API = process.env.NEXT_PUBLIC_CHESS_API_URL || 'http://localhost:8000';
 
 // ---------------------------------------------------------------------------
@@ -55,13 +56,13 @@ class PythonChessClient {
 
     // Try internal Next.js API route first
     try {
-      const res = await fetch(`${INTERNAL_API}?action=health`, {
+      const res = await fetch(`${INTERNAL_STOCKFISH_API}?action=health`, {
         signal: AbortSignal.timeout(3000),
       });
       if (res.ok) {
         const data: HealthResponse = await res.json();
         if (data.engine_available) {
-          this.apiBase = INTERNAL_API;
+          this.apiBase = INTERNAL_STOCKFISH_API;
           this.checked = true;
           console.log('[CHESS] Using internal Python API');
           return this.apiBase;
@@ -110,7 +111,7 @@ class PythonChessClient {
     }
 
     try {
-      const isInternal = endpoint === INTERNAL_API;
+      const isInternal = endpoint === INTERNAL_STOCKFISH_API;
       const url = isInternal
         ? `${endpoint}?action=analyze`
         : `${endpoint}/api/game/evaluate`;
@@ -155,7 +156,7 @@ class PythonChessClient {
 
     try {
       const res = await fetch(
-        endpoint === INTERNAL_API
+        endpoint === INTERNAL_STOCKFISH_API
           ? `${endpoint}?action=health`
           : `${endpoint}/api/health`
       );
@@ -168,6 +169,76 @@ class PythonChessClient {
 
 // Singleton export
 export const pythonClient = new PythonChessClient();
+
+// ---------------------------------------------------------------------------
+// Binary API Client
+// ---------------------------------------------------------------------------
+
+export class BinaryChessClient {
+  private baseUrl = INTERNAL_BINARY_API;
+
+  /**
+   * Analyze position using the binary API.
+   */
+  async analyze(fen: string, depth: number = 15, movetime: number = 2000) {
+    try {
+      const res = await fetch(this.baseUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'analyze', fen, depth, movetime }),
+      });
+      return await res.json();
+    } catch (e) {
+      return { error: String(e) };
+    }
+  }
+
+  /**
+   * Encode a move to binary format.
+   */
+  async encodeMove(from: number, to: number, piece: number, flags: number = 0, promotion: number = 0) {
+    try {
+      const res = await fetch(this.baseUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'encode_move', from, to, piece, flags, promotion }),
+      });
+      return await res.json();
+    } catch (e) {
+      return { error: String(e) };
+    }
+  }
+
+  /**
+   * Encode a list of moves to binary game format.
+   */
+  async encodeGame(moves: any[]) {
+    try {
+      const res = await fetch(this.baseUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'encode_game', moves }),
+      });
+      return await res.json();
+    } catch (e) {
+      return { error: String(e) };
+    }
+  }
+
+  /**
+   * Check health of binary API.
+   */
+  async health() {
+    try {
+      const res = await fetch(`${this.baseUrl}?action=health`);
+      return await res.json();
+    } catch (e) {
+      return { status: 'error', engine_available: false };
+    }
+  }
+}
+
+export const binaryClient = new BinaryChessClient();
 
 // ---------------------------------------------------------------------------
 // Conversion helpers

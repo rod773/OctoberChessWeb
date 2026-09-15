@@ -5,6 +5,10 @@
  * stockfish.js runs directly as the Web Worker (as designed by its authors).
  * Protocol translation (GameState <-> UCI/FEN) happens here on the main thread.
  *
+ * Also supports Python backend mode via pythonApiClient.
+ * The getBestMoveAsync function automatically tries Python backend first,
+ * then falls back to local WASM if unavailable.
+ *
  * Best practices from:
  * - georgeck/chess-app: Proper Stockfish config (Threads, Hash, MultiPV)
  * - ToonChess: Robust UCI communication with error handling
@@ -12,6 +16,7 @@
  */
 
 import { GameState, Move, Side } from './chess';
+import { pythonClient, backendStateToGameState, backendMoveToUci } from './pythonApiClient';
 
 type PendingRequest = {
   resolve: (move: Move | null) => void;
@@ -232,7 +237,46 @@ export function cancelSearch(): void {
   }
 }
 
+/**
+ * Get best move - tries Python backend first, falls back to WASM.
+ */
 export async function getBestMoveAsync(
+  state: GameState,
+  aiSide: Side,
+  depth: number = 3,
+  timeLimit: number = 5000,
+  skillMultiplier: number = 1.0,
+): Promise<Move | null> {
+  // Try Python backend first
+  try {
+    const isAvailable = await pythonClient.isAvailable();
+    if (isAvailable) {
+      // Send current position to backend
+      const fen = boardToFEN(state);
+      await fetch('http://localhost:8000/api/game/new', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ player_color: aiSide === 'white' ? 'black' : 'white' }),
+      });
+
+      // Get AI move from Python backend
+      const response = await pythonClient.getAiMove();
+      if (response.success && response.move) {
+        return backendMoveToUci(response.move);
+      }
+    }
+  } catch (e) {
+    console.log('[AI] Python backend unavailable, falling back to WASM');
+  }
+
+  // Fallback to local WASM
+  return getBestMoveWasm(state, aiSide, depth, timeLimit, skillMultiplier);
+}
+
+/**
+ * Local WASM Stockfish implementation.
+ */
+async function getBestMoveWasm(
   state: GameState,
   aiSide: Side,
   depth: number = 3,

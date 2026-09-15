@@ -620,11 +620,13 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         if (isCheckmate(next, 'white')) {
           st = 'Checkmate — AI wins!';
           // Learning: record loss and auto-adjust difficulty
-          recordGameResult('loss', difficulty);
+          const newDiff = recordGameResult('loss', difficulty);
+          if (newDiff !== difficulty) setDifficulty(newDiff);
         } else if (isStalemate(next, 'white')) {
           st = 'Draw by stalemate';
           // Learning: record draw
-          recordGameResult('draw', difficulty);
+          const newDiff = recordGameResult('draw', difficulty);
+          if (newDiff !== difficulty) setDifficulty(newDiff);
         } else if (isInCheck(next, 'white')) {
           st = 'Check! Your turn';
         }
@@ -636,7 +638,8 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         }
       } else {
         aiRef.current = false;
-        recordGameResult('draw', difficulty);
+        const newDiff = recordGameResult('draw', difficulty);
+        if (newDiff !== difficulty) setDifficulty(newDiff);
         syncUI(gs, hist, false, 'Draw by stalemate');
         if (timerHook) timerHook.stopTimer();
       }
@@ -669,14 +672,16 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
       const unlocked = recordWin(difficulty);
       if (unlocked.length > 0) setNewlyUnlocked(unlocked);
       // Learning: record win and auto-adjust difficulty
-      recordGameResult('win', difficulty);
+      const newDiff = recordGameResult('win', difficulty);
+      if (newDiff !== difficulty) setDifficulty(newDiff);
       syncUI(next, nh, false, 'Congratulations! You win by checkmate!');
       if (timerHook) timerHook.stopTimer();
       return;
     }
     if (isStalemate(next, 'black')) {
       // Learning: record draw
-      recordGameResult('draw', difficulty);
+      const newDiff = recordGameResult('draw', difficulty);
+      if (newDiff !== difficulty) setDifficulty(newDiff);
       syncUI(next, nh, false, 'Draw by stalemate');
       if (timerHook) timerHook.stopTimer();
       return;
@@ -1020,6 +1025,9 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     clearHL(); refreshColors(null, []);
     syncUI(state, hs, false, 'Your turn');
     spawnPieces(state, false);
+    // Clear win/reward state when undoing
+    setNewlyUnlocked([]);
+    setWinDismissed(false);
   }, [syncUI, clearHL, refreshColors, spawnPieces]);
 
   return {

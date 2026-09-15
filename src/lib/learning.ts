@@ -70,34 +70,34 @@ export function recordGameResult(
   }
 
   // Auto-adjust difficulty based on performance
+  // Use a single adjustment method to prevent double-jumping
   let newDifficulty = currentDifficulty;
 
-  // After 2 consecutive wins, increase difficulty
-  if (data.consecutiveWins >= 2) {
-    newDifficulty = Math.min(currentDifficulty + 1, DIFFICULTY_LEVELS.length - 1);
-    data.consecutiveWins = 0; // Reset counter after adjustment
-  }
-
-  // After 3 consecutive losses, decrease difficulty
-  if (data.consecutiveLosses >= 3) {
-    newDifficulty = Math.max(currentDifficulty - 1, 0);
-    data.consecutiveLosses = 0; // Reset counter after adjustment
-  }
-
-  // Check win rate in last 10 games for smarter adjustment
+  // Check win rate in last 10 games for smarter adjustment (preferred method)
   const recentGames = data.history.slice(-10);
-  if (recentGames.length >= 5) {
+  if (recentGames.length >= 8) {
     const recentWins = recentGames.filter(g => g.result === 'win').length;
     const winRate = recentWins / recentGames.length;
 
-    // If winning > 70% of recent games, increase difficulty
-    if (winRate > 0.7 && recentGames.length >= 8) {
-      newDifficulty = Math.min(newDifficulty + 1, DIFFICULTY_LEVELS.length - 1);
+    if (winRate > 0.7) {
+      // Dominating — increase difficulty
+      newDifficulty = Math.min(currentDifficulty + 1, DIFFICULTY_LEVELS.length - 1);
+      data.consecutiveWins = 0;
+      data.consecutiveLosses = 0;
+    } else if (winRate < 0.3) {
+      // Struggling — decrease difficulty
+      newDifficulty = Math.max(currentDifficulty - 1, 0);
+      data.consecutiveWins = 0;
+      data.consecutiveLosses = 0;
     }
-    // If winning < 30% of recent games, decrease difficulty
-    else if (winRate < 0.3 && recentGames.length >= 8) {
-      newDifficulty = Math.max(newDifficulty - 1, 0);
-    }
+  } else if (data.consecutiveWins >= 3) {
+    // Fewer than 8 games but on a hot streak — increase
+    newDifficulty = Math.min(currentDifficulty + 1, DIFFICULTY_LEVELS.length - 1);
+    data.consecutiveWins = 0;
+  } else if (data.consecutiveLosses >= 3) {
+    // Fewer than 8 games but struggling — decrease
+    newDifficulty = Math.max(currentDifficulty - 1, 0);
+    data.consecutiveLosses = 0;
   }
 
   data.currentDifficulty = newDifficulty;
@@ -113,14 +113,31 @@ export function getAISkillMultiplier(): number {
   const data = loadLearning();
   const totalGames = data.totalGames;
 
-  // Gradually increase skill based on total games played
-  // This simulates the AI "learning" from experience
-  if (totalGames < 5) return 1.0;
-  if (totalGames < 10) return 1.05;
-  if (totalGames < 20) return 1.1;
-  if (totalGames < 50) return 1.15;
-  if (totalGames < 100) return 1.2;
-  return 1.25;
+  // Calculate base skill from experience
+  let baseMultiplier = 1.0;
+  if (totalGames >= 100) baseMultiplier = 1.25;
+  else if (totalGames >= 50) baseMultiplier = 1.2;
+  else if (totalGames >= 20) baseMultiplier = 1.15;
+  else if (totalGames >= 10) baseMultiplier = 1.1;
+  else if (totalGames >= 5) baseMultiplier = 1.05;
+
+  // Adjust based on recent performance (last 5 games)
+  const recentGames = data.history.slice(-5);
+  if (recentGames.length >= 3) {
+    const recentWins = recentGames.filter(g => g.result === 'win').length;
+    const recentWinRate = recentWins / recentGames.length;
+
+    // If player is struggling (< 40% win rate), reduce skill
+    if (recentWinRate < 0.4) {
+      baseMultiplier = Math.max(1.0, baseMultiplier - 0.05);
+    }
+    // If player is dominating (> 80% win rate), increase skill
+    else if (recentWinRate > 0.8) {
+      baseMultiplier = Math.min(1.25, baseMultiplier + 0.05);
+    }
+  }
+
+  return baseMultiplier;
 }
 
 /**

@@ -4,6 +4,11 @@
  * Uses Stockfish 18 WASM engine via UCI protocol.
  * stockfish.js runs directly as the Web Worker (as designed by its authors).
  * Protocol translation (GameState <-> UCI/FEN) happens here on the main thread.
+ *
+ * Best practices from:
+ * - georgeck/chess-app: Proper Stockfish config (Threads, Hash, MultiPV)
+ * - ToonChess: Robust UCI communication with error handling
+ * - python_chess_stockfish: Clean engine lifecycle management
  */
 
 import { GameState, Move, Side } from './chess';
@@ -11,12 +16,43 @@ import { GameState, Move, Side } from './chess';
 type PendingRequest = {
   resolve: (move: Move | null) => void;
   reject: (err: Error) => void;
+  timeoutId: ReturnType<typeof setTimeout> | null;
 };
 
 const PIECE_MAP: Record<string, string> = {
   pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k',
 };
 const FILES = 'abcdefgh';
+
+/**
+ * Check if an enemy pawn exists on an adjacent file to validate en passant target.
+ * Per FEN spec, en passant target should only be set when an enemy pawn can actually capture.
+ */
+function hasEnemyPawnForEnPassant(state: GameState, target: { x: number; y: number }): boolean {
+  const enemySide: Side = state.turn === 'white' ? 'black' : 'white';
+  // Check adjacent files for enemy pawns
+  for (const dx of [-1, 1]) {
+    const file = target.x + dx;
+    if (file < 0 || file > 7) continue;
+    const pawnRank = enemySide === 'white' ? target.y - 1 : target.y + 1;
+    if (pawnRank < 0 || pawnRank > 7) continue;
+    const piece = state.board[file]?.[pawnRank];
+    if (piece && piece.type === 'pawn' && piece.side === enemySide) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Track halfmove clock for 50-move rule.
+ * This is stored externally since the library may not track it.
+ */
+let halfmoveClock = 0;
+
+export function resetHalfmoveClock(): void {
+  halfmoveClock = 0;
+}
 
 function boardToFEN(state: GameState): string {
   const board = state.board;
@@ -44,23 +80,30 @@ function boardToFEN(state: GameState): string {
   if (cr.blackKingside) castle += 'k';
   if (cr.blackQueenside) castle += 'q';
   fen += ' ' + (castle || '-');
-  if (state.enPassantTarget) {
+
+  // En passant target: only set if an enemy pawn can actually capture
+  if (state.enPassantTarget && hasEnemyPawnForEnPassant(state, state.enPassantTarget)) {
     fen += ' ' + FILES[state.enPassantTarget.x] + (state.enPassantTarget.y + 1);
   } else {
     fen += ' -';
   }
-  fen += ' 0 ' + Math.floor(state.moveHistory.length / 2 + 1);
+
+  // Halfmove clock for 50-move rule
+  fen += ' ' + halfmoveClock;
+  // Full move number
+  fen += ' ' + Math.floor(state.moveHistory.length / 2 + 1);
   return fen;
 }
 
 function parseUCIMove(uci: string): Move | null {
   if (!uci || uci.length < 4 || uci === 'none') return null;
+  const promotionMap: Record<string, Move['promotion']> = {
+    q: 'queen', r: 'rook', b: 'bishop', n: 'knight',
+  };
   return {
     from: { x: uci.charCodeAt(0) - 97, y: parseInt(uci[1]) - 1 },
     to:   { x: uci.charCodeAt(2) - 97, y: parseInt(uci[3]) - 1 },
-    promotion: uci.length > 4
-      ? ({ q: 'queen', r: 'rook', b: 'bishop', n: 'knight' }[uci[4]] as any || undefined)
-      : undefined,
+    promotion: uci.length > 4 ? (promotionMap[uci[4]] || undefined) : undefined,
   };
 }
 
@@ -95,25 +138,37 @@ function getWorker(): Worker {
 
     // bestmove line — resolve the pending search
     if (line.startsWith('bestmove')) {
-      const uciMove = line.split(/\s+/)[1];
+      const parts = line.split(/\s+/);
+      const uciMove = parts[1];
+      const ponderMove = parts[3]; // Extract ponder move for analysis
+
       const req = currentRequest;
       currentRequest = null;
+
       if (req) {
+        if (req.timeoutId) clearTimeout(req.timeoutId);
         req.resolve(parseUCIMove(uciMove));
       }
       return;
+    }
+
+    // Log other UCI output for debugging (info lines, etc.)
+    if (line.startsWith('info')) {
+      // Could parse depth, score, nps, etc. for progress reporting
     }
   };
 
   worker.onerror = (e: ErrorEvent) => {
     console.error('Stockfish worker error:', e.message);
     if (currentRequest) {
+      if (currentRequest.timeoutId) clearTimeout(currentRequest.timeoutId);
       currentRequest.reject(new Error(`Stockfish worker error: ${e.message}`));
       currentRequest = null;
     }
     worker = null;
     ready = false;
     initPromise = null;
+    waitingForReady = null;
   };
 
   return worker;
@@ -122,7 +177,16 @@ function getWorker(): Worker {
 let currentRequest: PendingRequest | null = null;
 
 function sendUCI(cmd: string) {
-  getWorker().postMessage(cmd);
+  try {
+    getWorker().postMessage(cmd);
+  } catch (err) {
+    console.error('Failed to send UCI command:', cmd, err);
+    if (currentRequest) {
+      if (currentRequest.timeoutId) clearTimeout(currentRequest.timeoutId);
+      currentRequest.reject(new Error(`Failed to send UCI command: ${err}`));
+      currentRequest = null;
+    }
+  }
 }
 
 function waitForReady(): Promise<void> {
@@ -139,9 +203,33 @@ async function ensureReady() {
       getWorker();
       sendUCI('uci');
       await waitForReady();
+
+      // Configure Stockfish with optimal settings
+      // Based on: georgeck/chess-app, NguyenVietDat2108/Chess-offline-for-private
+      const threads = typeof navigator !== 'undefined'
+        ? Math.max(1, (navigator.hardwareConcurrency || 2) - 1) // Leave 1 core for UI
+        : 2;
+      sendUCI('setoption name Threads value ' + threads);
+      sendUCI('setoption name Hash value 128'); // 128MB hash table
+      sendUCI('setoption name MultiPV value 1'); // Single best move for gameplay
+      sendUCI('setoption name Move Overhead value 50'); // Network/GUI delay compensation
+      sendUCI('setoption name UCI_LimitStrength value false');
+      sendUCI('setoption name UCI_Chess960 value false');
     })();
   }
   await initPromise;
+}
+
+/**
+ * Cancel any in-progress search.
+ */
+export function cancelSearch(): void {
+  sendUCI('stop');
+  if (currentRequest) {
+    if (currentRequest.timeoutId) clearTimeout(currentRequest.timeoutId);
+    currentRequest.resolve(null);
+    currentRequest = null;
+  }
 }
 
 export async function getBestMoveAsync(
@@ -156,12 +244,42 @@ export async function getBestMoveAsync(
   const fen = boardToFEN(state);
   const skillLevel = Math.max(0, Math.min(20, skillToLevel(skillMultiplier)));
 
-  return new Promise<Move | null>((resolve, reject) => {
-    currentRequest = { resolve, reject };
+  // Cancel any existing search
+  sendUCI('stop');
 
-    sendUCI('stop');
+  return new Promise<Move | null>((resolve, reject) => {
+    // Set up timeout to prevent hanging forever
+    const timeoutMs = Math.max(timeLimit * 3, 30000); // 3x the search time or 30s minimum
+    const timeoutId = setTimeout(() => {
+      sendUCI('stop');
+      currentRequest = null;
+      reject(new Error('Stockfish search timed out'));
+    }, timeoutMs);
+
+    currentRequest = { resolve, reject, timeoutId };
+
     sendUCI('setoption name Skill Level value ' + skillLevel);
     sendUCI('position fen ' + fen);
     sendUCI('go depth ' + depth + ' movetime ' + timeLimit);
   });
+}
+
+/**
+ * Cleanup: terminate the worker and reset state.
+ * Call this on app unmount or when switching engines.
+ */
+export function terminateWorker(): void {
+  if (worker) {
+    sendUCI('quit');
+    worker.terminate();
+    worker = null;
+  }
+  ready = false;
+  initPromise = null;
+  waitingForReady = null;
+  if (currentRequest) {
+    if (currentRequest.timeoutId) clearTimeout(currentRequest.timeoutId);
+    currentRequest.resolve(null);
+    currentRequest = null;
+  }
 }

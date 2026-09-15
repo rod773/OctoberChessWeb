@@ -188,13 +188,8 @@ export function getValidMoves(state: GameState, pos: Position): Move[] {
   const legalTiles = game.getLegalMoves(fromTile);
   const moves: Move[] = [];
 
-  if (piece && piece.side === 'white') {
-    console.log(`[getValidMoves] ${piece.type} at ${fromName}: legal moves = ${legalTiles.map(t => t.name).join(', ') || '(none)'}`);
-  }
-
   for (const toTile of legalTiles) {
     const toPos = tileNameToPos(toTile.name);
-    const piece = getPiece(state.board, pos);
     const targetPiece = getPiece(state.board, toPos);
 
     const move: Move = { from: pos, to: toPos };
@@ -224,13 +219,52 @@ export function getValidMoves(state: GameState, pos: Position): Move[] {
 export function isCheckmate(state: GameState, side: Side): boolean {
   const game = state._game;
   const status = game.status;
+
+  // Primary: check library status
   if (side === 'white' && status === GameStatusKinds.BLACK_WIN) return true;
   if (side === 'black' && status === GameStatusKinds.WHITE_WIN) return true;
+
+  // Fallback: independent verification using legal moves
+  // Checkmate = in check AND no legal moves
+  if (isInCheck(state, side)) {
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const tile = game.board.tileAt(x, y);
+        if (tile.piece && tile.piece.color === sideToColor(side)) {
+          const legalMoves = game.getLegalMoves(tile);
+          if (legalMoves.length > 0) return false;
+        }
+      }
+    }
+    return true;
+  }
+
   return false;
 }
 
 export function isStalemate(state: GameState, side: Side): boolean {
-  return state._game.status === GameStatusKinds.STALEMATE;
+  const game = state._game;
+  const status = game.status;
+
+  // Primary: check library status
+  if (status === GameStatusKinds.STALEMATE) return true;
+
+  // Fallback: independent verification
+  // Stalemate = NOT in check AND no legal moves
+  if (!isInCheck(state, side)) {
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const tile = game.board.tileAt(x, y);
+        if (tile.piece && tile.piece.color === sideToColor(side)) {
+          const legalMoves = game.getLegalMoves(tile);
+          if (legalMoves.length > 0) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  return false;
 }
 
 export function toAlgebraic(pos: Position): string {

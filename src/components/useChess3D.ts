@@ -481,7 +481,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
       // Handle promotion: replace pawn mesh with promoted piece mesh
       if (promotion) {
         const gs = gsRef.current;
-        const side = gs.board[to.x][to.y]?.side || 'white';
+        const side = gs.board[from.x][from.y]?.side || 'white';
         const model = loadedModelsRef.current.get(`${promotion}_${side}`);
         const newGroup = model
           ? model.clone(true)
@@ -611,6 +611,11 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         gsRef.current   = next;
         histRef.current = nh;
         aiRef.current   = false;
+        selRef.current  = null;
+        vmRef.current   = [];
+        setSelSq(null);
+        setVm([]);
+        clearHL();
         let st = 'Your turn';
         if (isCheckmate(next, 'white')) {
           st = 'Checkmate — AI wins!';

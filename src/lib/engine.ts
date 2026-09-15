@@ -183,9 +183,14 @@ export function getValidMoves(state: GameState, pos: Position): Move[] {
   const game = state._game;
   const fromName = posToTileName(pos);
   const fromTile = game.board.tileAtName(fromName as any);
+  const piece = getPiece(state.board, pos);
 
   const legalTiles = game.getLegalMoves(fromTile);
   const moves: Move[] = [];
+
+  if (piece && piece.side === 'white') {
+    console.log(`[getValidMoves] ${piece.type} at ${fromName}: legal moves = ${legalTiles.map(t => t.name).join(', ') || '(none)'}`);
+  }
 
   for (const toTile of legalTiles) {
     const toPos = tileNameToPos(toTile.name);

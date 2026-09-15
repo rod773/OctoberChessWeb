@@ -6,8 +6,11 @@
       "use": "@vercel/next"
     },
     {
-      "src": "api/**/*.py",
-      "use": "@vercel/python"
+      "src": "api/stockfish.py",
+      "use": "@vercel/python",
+      "config": {
+        "includeFiles": ["api/bin/**"]
+      }
     }
   ],
   "routes": [

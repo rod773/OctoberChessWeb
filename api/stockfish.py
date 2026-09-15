@@ -4,8 +4,7 @@ Stockfish API - Vercel Serverless Function
 This module provides chess engine functionality via Python
 running as a Vercel serverless function.
 
-Note: Each request starts a new Stockfish process (cold start).
-For production, consider using a persistent backend service.
+Uses bundled Stockfish binary for Linux (x86_64).
 """
 
 import os
@@ -13,6 +12,7 @@ import sys
 import json
 import subprocess
 import tempfile
+from pathlib import Path
 from typing import Optional
 
 
@@ -21,20 +21,40 @@ class StockfishLite:
 
     def __init__(self):
         self.engine_path = self._find_engine()
+        if self.engine_path:
+            # Ensure binary is executable
+            try:
+                os.chmod(self.engine_path, 0o755)
+            except:
+                pass
 
     def _find_engine(self) -> Optional[str]:
         """Find Stockfish binary."""
-        # Check environment variable
+        # Check environment variable first
         env_path = os.environ.get("STOCKFISH_PATH")
         if env_path and os.path.exists(env_path):
             return env_path
 
-        # Common locations
+        # Look for bundled binary relative to this file
+        current_dir = Path(__file__).parent
+        bundled_paths = [
+            current_dir / "bin" / "stockfish" / "stockfish-ubuntu-x86-64-avx2",
+            current_dir / "bin" / "stockfish",
+            current_dir / "stockfish",
+            Path("/usr/bin/stockfish"),
+            Path("/usr/local/bin/stockfish"),
+        ]
+
+        for path in bundled_paths:
+            if path.exists():
+                return str(path)
+
+        # Check common locations
         common_paths = [
-            "/usr/bin/stockfish",
-            "/usr/local/bin/stockfish",
             "stockfish",
             "stockfish.exe",
+            "./stockfish",
+            "./stockfish.exe",
         ]
         for path in common_paths:
             if os.path.exists(path):
@@ -45,15 +65,19 @@ class StockfishLite:
     def analyze(self, fen: str, depth: int = 15, movetime: int = 2000) -> dict:
         """Analyze position and return best move."""
         if not self.engine_path:
-            return {"error": "Stockfish not available", "bestmove": None}
+            return {
+                "error": "Stockfish not available",
+                "bestmove": None,
+                "engine_path": None
+            }
 
         try:
             # Build UCI commands
             commands = [
                 "uci",
-                f"setoption name Threads value 1",
-                f"setoption name Hash value 64",
-                f"setoption name Move Overhead value 50",
+                "setoption name Threads value 1",
+                "setoption name Hash value 64",
+                "setoption name Move Overhead value 50",
                 "isready",
                 f"position fen {fen}",
                 f"go depth {depth} movetime {movetime}",
@@ -124,7 +148,8 @@ class StockfishLite:
                 "score_cp": score_cp,
                 "score_mate": score_mate,
                 "depth": result_depth,
-                "pv": pv[:10],  # Limit PV lines
+                "pv": pv[:10],
+                "engine_path": self.engine_path,
             }
 
         except Exception as e:
@@ -166,7 +191,6 @@ def handler(request, response):
         except json.JSONDecodeError:
             body = {}
     else:
-        # GET request - parse query params
         body = dict(request.query) if hasattr(request, "query") else {}
 
     action = body.get("action", "analyze")

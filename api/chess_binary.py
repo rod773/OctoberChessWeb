@@ -358,23 +358,29 @@ def analyze_position(fen: str, depth: int = 15, movetime: int = 2000) -> Dict:
 # Vercel Handler
 # ---------------------------------------------------------------------------
 
-def handler(request, response):
+def handler(request):
     """Main handler for Vercel serverless function."""
-    response.headers["Access-Control-Allow-Origin"] = "*"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    import json as _json
 
-    if request.method == "OPTIONS":
-        response.status_code = 200
-        return response
+    headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type",
+    }
 
-    if request.method == "POST":
+    method = request.get("method", "GET") if isinstance(request, dict) else getattr(request, "method", "GET")
+
+    if method == "OPTIONS":
+        return {"statusCode": 200, "headers": headers, "body": ""}
+
+    if method == "POST":
         try:
-            body = json.loads(request.body) if request.body else {}
-        except json.JSONDecodeError:
+            body_raw = request.get("body", "{}") if isinstance(request, dict) else getattr(request, "body", "{}")
+            body = _json.loads(body_raw) if body_raw else {}
+        except _json.JSONDecodeError:
             body = {}
     else:
-        body = dict(request.query) if hasattr(request, "query") else {}
+        body = {}
 
     action = body.get("action", "analyze")
     result = {}
@@ -425,7 +431,4 @@ def handler(request, response):
     else:
         result = {"error": f"Unknown action: {action}"}
 
-    response.status_code = 200
-    response.headers["Content-Type"] = "application/json"
-    response.body = json.dumps(result)
-    return response
+    return {"statusCode": 200, "headers": {**headers, "Content-Type": "application/json"}, "body": _json.dumps(result)}

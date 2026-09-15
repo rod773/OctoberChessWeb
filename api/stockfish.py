@@ -173,26 +173,32 @@ def get_engine() -> StockfishLite:
 # Vercel Serverless Handler
 # ---------------------------------------------------------------------------
 
-def handler(request, response):
+def handler(request):
     """Main handler for Vercel serverless function."""
+    import json as _json
+
     # Set CORS headers
-    response.headers["Access-Control-Allow-Origin"] = "*"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type",
+    }
+
+    method = request.get("method", "GET") if isinstance(request, dict) else getattr(request, "method", "GET")
 
     # Handle preflight
-    if request.method == "OPTIONS":
-        response.status_code = 200
-        return response
+    if method == "OPTIONS":
+        return {"statusCode": 200, "headers": headers, "body": ""}
 
     # Parse request
-    if request.method == "POST":
+    if method == "POST":
         try:
-            body = json.loads(request.body) if request.body else {}
-        except json.JSONDecodeError:
+            body_raw = request.get("body", "{}") if isinstance(request, dict) else getattr(request, "body", "{}")
+            body = _json.loads(body_raw) if body_raw else {}
+        except _json.JSONDecodeError:
             body = {}
     else:
-        body = dict(request.query) if hasattr(request, "query") else {}
+        body = {}
 
     action = body.get("action", "analyze")
     engine = get_engine()
@@ -203,10 +209,7 @@ def handler(request, response):
         movetime = min(int(body.get("movetime", 2000)), 10000)
 
         result = engine.analyze(fen, depth, movetime)
-        response.status_code = 200
-        response.headers["Content-Type"] = "application/json"
-        response.body = json.dumps(result)
-        return response
+        return {"statusCode": 200, "headers": {**headers, "Content-Type": "application/json"}, "body": _json.dumps(result)}
 
     elif action == "health":
         result = {
@@ -214,13 +217,7 @@ def handler(request, response):
             "engine_available": engine.engine_path is not None,
             "engine_path": engine.engine_path,
         }
-        response.status_code = 200
-        response.headers["Content-Type"] = "application/json"
-        response.body = json.dumps(result)
-        return response
+        return {"statusCode": 200, "headers": {**headers, "Content-Type": "application/json"}, "body": _json.dumps(result)}
 
     else:
-        response.status_code = 400
-        response.headers["Content-Type"] = "application/json"
-        response.body = json.dumps({"error": f"Unknown action: {action}"})
-        return response
+        return {"statusCode": 400, "headers": {**headers, "Content-Type": "application/json"}, "body": _json.dumps({"error": f"Unknown action: {action}"})}

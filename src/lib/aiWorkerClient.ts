@@ -24,82 +24,6 @@ type PendingRequest = {
   timeoutId: ReturnType<typeof setTimeout> | null;
 };
 
-const PIECE_MAP: Record<string, string> = {
-  pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k',
-};
-const FILES = 'abcdefgh';
-
-/**
- * Check if an enemy pawn exists on an adjacent file to validate en passant target.
- * Per FEN spec, en passant target should only be set when an enemy pawn can actually capture.
- */
-function hasEnemyPawnForEnPassant(state: GameState, target: { x: number; y: number }): boolean {
-  const enemySide: Side = state.turn === 'white' ? 'black' : 'white';
-  // Check adjacent files for enemy pawns
-  for (const dx of [-1, 1]) {
-    const file = target.x + dx;
-    if (file < 0 || file > 7) continue;
-    const pawnRank = enemySide === 'white' ? target.y - 1 : target.y + 1;
-    if (pawnRank < 0 || pawnRank > 7) continue;
-    const piece = state.board[file]?.[pawnRank];
-    if (piece && piece.type === 'pawn' && piece.side === enemySide) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Track halfmove clock for 50-move rule.
- * This is stored externally since the library may not track it.
- */
-let halfmoveClock = 0;
-
-export function resetHalfmoveClock(): void {
-  halfmoveClock = 0;
-}
-
-function boardToFEN(state: GameState): string {
-  const board = state.board;
-  let fen = '';
-  for (let y = 7; y >= 0; y--) {
-    let empty = 0;
-    for (let x = 0; x < 8; x++) {
-      const p = board[x]?.[y];
-      if (p) {
-        if (empty > 0) { fen += empty; empty = 0; }
-        const ch = PIECE_MAP[p.type] || '?';
-        fen += p.side === 'white' ? ch.toUpperCase() : ch;
-      } else {
-        empty++;
-      }
-    }
-    if (empty > 0) fen += empty;
-    if (y > 0) fen += '/';
-  }
-  fen += ' ' + (state.turn === 'white' ? 'w' : 'b');
-  const cr = state.castlingRights;
-  let castle = '';
-  if (cr.whiteKingside) castle += 'K';
-  if (cr.whiteQueenside) castle += 'Q';
-  if (cr.blackKingside) castle += 'k';
-  if (cr.blackQueenside) castle += 'q';
-  fen += ' ' + (castle || '-');
-
-  // En passant target: only set if an enemy pawn can actually capture
-  if (state.enPassantTarget && hasEnemyPawnForEnPassant(state, state.enPassantTarget)) {
-    fen += ' ' + FILES[state.enPassantTarget.x] + (state.enPassantTarget.y + 1);
-  } else {
-    fen += ' -';
-  }
-
-  // Halfmove clock for 50-move rule
-  fen += ' ' + halfmoveClock;
-  // Full move number
-  fen += ' ' + Math.floor(state.moveHistory.length / 2 + 1);
-  return fen;
-}
-
 function parseUCIMove(uci: string): Move | null {
   if (!uci || uci.length < 4 || uci === 'none') return null;
   const promotionMap: Record<string, Move['promotion']> = {
@@ -251,7 +175,7 @@ export async function getBestMoveAsync(
   try {
     const isAvailable = await pythonClient.isAvailable();
     if (isAvailable) {
-      const fen = boardToFenForApi(state);
+      const fen = state._chess.fen();
       const response = await pythonClient.analyze(fen, depth, timeLimit);
       if (response.bestmove && response.bestmove !== '0000') {
         return backendMoveToUci(response.bestmove);
@@ -277,7 +201,7 @@ async function getBestMoveWasm(
 ): Promise<Move | null> {
   await ensureReady();
 
-  const fen = boardToFEN(state);
+  const fen = state._chess.fen();
   const skillLevel = Math.max(0, Math.min(20, skillToLevel(skillMultiplier)));
 
   // Cancel any existing search

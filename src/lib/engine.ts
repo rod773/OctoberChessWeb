@@ -1,35 +1,37 @@
-import { Game, Colors, GameStatusKinds, PromotionMove } from '@chess-lib/core';
+import { Chess, Square } from 'chess.js';
 import type { Piece, Position, Move, Side, PieceType, GameState } from './chess';
 
-function sideToColor(side: Side): Colors {
-  return side === 'white' ? Colors.WHITE : Colors.BLACK;
+const PIECE_MAP: Record<string, PieceType> = {
+  p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king',
+};
+
+const PIECE_MAP_REVERSE: Record<string, string> = {
+  pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k',
+};
+
+function posToSquare(pos: Position): Square {
+  return `${String.fromCharCode(97 + pos.x)}${pos.y + 1}` as Square;
 }
 
-function colorToSide(color: Colors): Side {
-  return color === Colors.WHITE ? 'white' : 'black';
-}
-
-function posToTileName(pos: Position): `${string}${string}` {
-  return `${String.fromCharCode(65 + pos.x)}${pos.y + 1}`;
-}
-
-function tileNameToPos(name: string): Position {
+function squareToPos(square: Square): Position {
   return {
-    x: name.charCodeAt(0) - 65,
-    y: parseInt(name[1]) - 1,
+    x: square.charCodeAt(0) - 97,
+    y: parseInt(square[1]) - 1,
   };
 }
 
-function boardToArray(game: Game): (Piece | null)[][] {
+function boardToArray(chess: Chess): (Piece | null)[][] {
   const board: (Piece | null)[][] = Array(8).fill(null).map(() => Array(8).fill(null));
+  const b = chess.board();
+
   for (let y = 0; y < 8; y++) {
     for (let x = 0; x < 8; x++) {
-      const tile = game.board.tileAt(x, y);
-      if (tile.piece) {
+      const piece = b[7 - y][x];
+      if (piece) {
         board[x][y] = {
-          type: tile.piece.name.toLowerCase() as PieceType,
-          side: colorToSide(tile.piece.color),
-          moved: tile.piece.moved,
+          type: PIECE_MAP[piece.type] || 'pawn',
+          side: piece.color === 'w' ? 'white' : 'black',
+          moved: false,
         };
       }
     }
@@ -37,70 +39,33 @@ function boardToArray(game: Game): (Piece | null)[][] {
   return board;
 }
 
-function getMoveInfo(game: Game, fromPos: Position, toPos: Position): {
-  captured?: Piece;
-  promotion?: PieceType;
-  castling?: 'kingside' | 'queenside';
-  enPassant?: boolean;
-} {
-  const info: ReturnType<typeof getMoveInfo> = {};
-  const fromName = posToTileName(fromPos);
-  const toName = posToTileName(toPos);
+function extractCastlingRights(chess: Chess): GameState['castlingRights'] {
+  const fen = chess.fen();
+  const castlingPart = fen.split(' ')[2];
+  return {
+    whiteKingside: castlingPart.includes('K'),
+    whiteQueenside: castlingPart.includes('Q'),
+    blackKingside: castlingPart.includes('k'),
+    blackQueenside: castlingPart.includes('q'),
+  };
+}
 
-  const fromTile = game.board.tileAtName(fromName as any);
-  const toTile = game.board.tileAtName(toName as any);
-
-  if (!fromTile.piece) return info;
-
-  const piece = fromTile.piece;
-  const targetTile = game.board.tileAt(toTile.col, toTile.row);
-
-  if (targetTile.piece) {
-    info.captured = {
-      type: targetTile.piece.name.toLowerCase() as PieceType,
-      side: colorToSide(targetTile.piece.color),
-      moved: targetTile.piece.moved,
-    };
-  }
-
-  if (piece.name === 'Pawn' && Game.isPromotionMove(fromTile, toTile)) {
-    info.promotion = 'queen';
-  }
-
-  if (piece.name === 'King' && Math.abs(toPos.x - fromPos.x) === 2) {
-    info.castling = toPos.x > fromPos.x ? 'kingside' : 'queenside';
-  }
-
-  if (piece.name === 'Pawn' && Game.isInPassantMove(fromTile, toTile)) {
-    info.enPassant = true;
-    const capturedPos = { x: toPos.x, y: fromPos.y };
-    const capturedTile = game.board.tileAt(capturedPos.x, capturedPos.y);
-    if (capturedTile.piece) {
-      info.captured = {
-        type: capturedTile.piece.name.toLowerCase() as PieceType,
-        side: colorToSide(capturedTile.piece.color),
-        moved: capturedTile.piece.moved,
-      };
-    }
-  }
-
-  return info;
+function extractEnPassantTarget(chess: Chess): Position | null {
+  const fen = chess.fen();
+  const epPart = fen.split(' ')[3];
+  if (epPart === '-') return null;
+  return squareToPos(epPart as Square);
 }
 
 export function createInitialState(): GameState {
-  const game = new Game();
+  const chess = new Chess();
   return {
-    board: boardToArray(game),
+    board: boardToArray(chess),
     turn: 'white',
     moveHistory: [],
-    castlingRights: {
-      whiteKingside: true,
-      whiteQueenside: true,
-      blackKingside: true,
-      blackQueenside: true,
-    },
+    castlingRights: extractCastlingRights(chess),
     enPassantTarget: null,
-    _game: game,
+    _chess: chess,
   };
 }
 
@@ -110,160 +75,91 @@ export function getPiece(board: (Piece | null)[][], pos: Position): Piece | null
 }
 
 export function isInCheck(state: GameState, side: Side): boolean {
-  return state._game.isCheck(sideToColor(side));
+  return state._chess.isCheck();
 }
 
 export function applyMoveToState(state: GameState, move: Move): GameState {
-  const game = state._game;
-  const fromName = posToTileName(move.from);
-  const toName = posToTileName(move.to);
-  const fromTile = game.board.tileAtName(fromName as any);
-  const toTile = game.board.tileAtName(toName as any);
+  const chess = state._chess;
+  const from = posToSquare(move.from);
+  const to = posToSquare(move.to);
 
-  if (move.promotion) {
-    const promoMap: Record<string, 'Queen' | 'Rook' | 'Bishop' | 'Knight'> = {
-      queen: 'Queen', rook: 'Rook', bishop: 'Bishop', knight: 'Knight',
-    };
-    game.tryMove(fromTile, toTile, promoMap[move.promotion]);
-  } else {
-    game.tryMove(fromTile, toTile);
-  }
+  const promotionChar = move.promotion
+    ? PIECE_MAP_REVERSE[move.promotion]
+    : undefined;
 
-  const board = boardToArray(game);
-  const turn = colorToSide(game.turnColor);
+  const result = chess.move({ from, to, promotion: promotionChar });
+  if (!result) return state;
 
-  let enPassantTarget: Position | null = null;
-  if (game.history.length > 0) {
-    const lastMove = game.history.last;
-    if (lastMove) {
-      const meta = lastMove.metadata[0];
-      if (meta && meta.movedPieceName === 'Pawn') {
-        const from = tileNameToPos(meta.from);
-        const to = tileNameToPos(meta.to);
-        if (Math.abs(to.y - from.y) === 2) {
-          enPassantTarget = { x: to.x, y: (from.y + to.y) / 2 };
-        }
-      }
-    }
-  }
-
-  const newRights = { ...state.castlingRights };
-  const piece = state.board[move.from.x][move.from.y];
-  if (piece) {
-    if (piece.type === 'king') {
-      if (piece.side === 'white') { newRights.whiteKingside = false; newRights.whiteQueenside = false; }
-      else { newRights.blackKingside = false; newRights.blackQueenside = false; }
-    }
-    if (piece.type === 'rook') {
-      if (piece.side === 'white') {
-        if (move.from.x === 0 && move.from.y === 0) newRights.whiteQueenside = false;
-        if (move.from.x === 7 && move.from.y === 0) newRights.whiteKingside = false;
-      } else {
-        if (move.from.x === 0 && move.from.y === 7) newRights.blackQueenside = false;
-        if (move.from.x === 7 && move.from.y === 7) newRights.blackKingside = false;
-      }
-    }
-  }
-  if (move.to.x === 0 && move.to.y === 0) newRights.whiteQueenside = false;
-  if (move.to.x === 7 && move.to.y === 0) newRights.whiteKingside = false;
-  if (move.to.x === 0 && move.to.y === 7) newRights.blackQueenside = false;
-  if (move.to.x === 7 && move.to.y === 7) newRights.blackKingside = false;
+  const newBoard = boardToArray(chess);
 
   return {
-    board,
-    turn,
+    board: newBoard,
+    turn: chess.turn() === 'w' ? 'white' : 'black',
     moveHistory: [...state.moveHistory, move],
-    castlingRights: newRights,
-    enPassantTarget,
-    _game: game,
+    castlingRights: extractCastlingRights(chess),
+    enPassantTarget: extractEnPassantTarget(chess),
+    _chess: chess,
   };
 }
 
 export function getValidMoves(state: GameState, pos: Position): Move[] {
-  const game = state._game;
-  const fromName = posToTileName(pos);
-  const fromTile = game.board.tileAtName(fromName as any);
-  const piece = getPiece(state.board, pos);
+  const chess = state._chess;
+  const square = posToSquare(pos);
+  const legalMoves = chess.moves({ square, verbose: true });
 
-  const legalTiles = game.getLegalMoves(fromTile);
-  const moves: Move[] = [];
-
-  for (const toTile of legalTiles) {
-    const toPos = tileNameToPos(toTile.name);
-    const targetPiece = getPiece(state.board, toPos);
-
+  return legalMoves.map((m) => {
+    const toPos = squareToPos(m.to as Square);
     const move: Move = { from: pos, to: toPos };
-    if (targetPiece) move.captured = targetPiece;
 
-    if (piece && piece.type === 'pawn' && Game.isPromotionMove(fromTile, toTile)) {
-      move.promotion = 'queen';
+    if (m.captured) {
+      const capSide = m.color === 'w' ? 'white' : 'black';
+      move.captured = {
+        type: PIECE_MAP[m.captured] || 'pawn',
+        side: capSide,
+        moved: false,
+      };
     }
 
-    if (piece && piece.type === 'king') {
-      if (Math.abs(toPos.x - pos.x) === 2) {
-        move.castling = toPos.x > pos.x ? 'kingside' : 'queenside';
+    if (m.promotion) {
+      move.promotion = PIECE_MAP[m.promotion] || 'queen';
+    }
+
+    if (m.san === 'O-O' || m.san === 'O-O-O') {
+      move.castling = m.san === 'O-O' ? 'kingside' : 'queenside';
+    }
+
+    if (m.piece === 'p' && m.captured && move.from.x !== move.to.x) {
+      const targetPiece = getPiece(state.board, toPos);
+      if (!targetPiece) {
+        move.enPassant = true;
+        const capSide = m.color === 'w' ? 'white' : 'black';
+        move.captured = {
+          type: 'pawn',
+          side: capSide,
+          moved: false,
+        };
       }
     }
 
-    if (piece && piece.type === 'pawn' && Game.isInPassantMove(fromTile, toTile)) {
-      move.enPassant = true;
-      move.captured = getPiece(state.board, { x: toPos.x, y: pos.y }) || undefined;
-    }
-
-    moves.push(move);
-  }
-
-  return moves;
+    return move;
+  });
 }
 
 export function isCheckmate(state: GameState, side: Side): boolean {
-  const game = state._game;
-  const status = game.status;
-
-  // Primary: check library status
-  if (side === 'white' && status === GameStatusKinds.BLACK_WIN) return true;
-  if (side === 'black' && status === GameStatusKinds.WHITE_WIN) return true;
-
-  // Fallback: independent verification using legal moves
-  // Checkmate = in check AND no legal moves
-  if (isInCheck(state, side)) {
-    for (let y = 0; y < 8; y++) {
-      for (let x = 0; x < 8; x++) {
-        const tile = game.board.tileAt(x, y);
-        if (tile.piece && tile.piece.color === sideToColor(side)) {
-          const legalMoves = game.getLegalMoves(tile);
-          if (legalMoves.length > 0) return false;
-        }
-      }
-    }
-    return true;
+  const chess = state._chess;
+  if (chess.isCheckmate()) {
+    const turn = chess.turn() === 'w' ? 'white' : 'black';
+    return turn === side;
   }
-
   return false;
 }
 
 export function isStalemate(state: GameState, side: Side): boolean {
-  const game = state._game;
-  const status = game.status;
-
-  // Primary: check library status
-  if (status === GameStatusKinds.STALEMATE) return true;
-
-  // Fallback: independent verification
-  // Stalemate = NOT in check AND no legal moves
-  if (!isInCheck(state, side)) {
-    for (let y = 0; y < 8; y++) {
-      for (let x = 0; x < 8; x++) {
-        const tile = game.board.tileAt(x, y);
-        if (tile.piece && tile.piece.color === sideToColor(side)) {
-          const legalMoves = game.getLegalMoves(tile);
-          if (legalMoves.length > 0) return false;
-        }
-      }
-    }
-    return true;
+  const chess = state._chess;
+  if (chess.isStalemate()) {
+    const turn = chess.turn() === 'w' ? 'white' : 'black';
+    return turn === side;
   }
-
   return false;
 }
 

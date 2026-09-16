@@ -1,4 +1,4 @@
-import type { Game } from '@chess-lib/core';
+import type { Chess } from 'chess.js';
 
 export type Side = 'white' | 'black';
 
@@ -35,5 +35,5 @@ export interface GameState {
     blackQueenside: boolean;
   };
   enPassantTarget: Position | null;
-  _game: Game;
+  _chess: Chess;
 }

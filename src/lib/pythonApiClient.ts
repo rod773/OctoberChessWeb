@@ -257,7 +257,12 @@ export function backendMoveToUci(move: string): Move | null {
 }
 
 export function boardToFenForApi(state: any): string {
-  // Generate FEN from game state
+  // Use chess.js FEN generation if available
+  if (state._chess && typeof state._chess.fen === 'function') {
+    return state._chess.fen();
+  }
+
+  // Fallback: generate FEN from game state (for backward compatibility)
   const PIECE_MAP: Record<string, string> = {
     pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k',
   };

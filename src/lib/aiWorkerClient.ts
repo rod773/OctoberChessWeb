@@ -4,19 +4,9 @@
  * Uses Stockfish 18 WASM engine via UCI protocol.
  * stockfish.js runs directly as the Web Worker (as designed by its authors).
  * Protocol translation (GameState <-> UCI/FEN) happens here on the main thread.
- *
- * Also supports Python backend via Next.js API routes.
- * The getBestMoveAsync function automatically tries Python backend first,
- * then falls back to local WASM if unavailable.
- *
- * Best practices from:
- * - georgeck/chess-app: Proper Stockfish config (Threads, Hash, MultiPV)
- * - ToonChess: Robust UCI communication with error handling
- * - python_chess_stockfish: Clean engine lifecycle management
  */
 
 import { GameState, Move, Side } from './chess';
-import { pythonClient, backendMoveToUci, boardToFenForApi } from './pythonApiClient';
 
 type PendingRequest = {
   resolve: (move: Move | null) => void;
@@ -41,9 +31,7 @@ function skillToLevel(mul: number): number {
 }
 
 let worker: Worker | null = null;
-let ready = false;
 let initPromise: Promise<void> | null = null;
-let waitingForReady: (() => void) | null = null;
 
 function getWorker(): Worker {
   if (worker) return worker;
@@ -54,22 +42,10 @@ function getWorker(): Worker {
   worker.onmessage = (e: MessageEvent<string>) => {
     const line = typeof e.data === 'string' ? e.data.trim() : '';
 
-    if (line === 'uciok') {
-      ready = true;
-      if (waitingForReady) { waitingForReady(); waitingForReady = null; }
-      return;
-    }
-
-    if (line === 'readyok') {
-      if (waitingForReady) { waitingForReady(); waitingForReady = null; }
-      return;
-    }
-
     // bestmove line — resolve the pending search
     if (line.startsWith('bestmove')) {
       const parts = line.split(/\s+/);
       const uciMove = parts[1];
-      const ponderMove = parts[3]; // Extract ponder move for analysis
 
       const req = currentRequest;
       currentRequest = null;
@@ -79,11 +55,6 @@ function getWorker(): Worker {
         req.resolve(parseUCIMove(uciMove));
       }
       return;
-    }
-
-    // Log other UCI output for debugging (info lines, etc.)
-    if (line.startsWith('info')) {
-      // Could parse depth, score, nps, etc. for progress reporting
     }
   };
 
@@ -95,9 +66,7 @@ function getWorker(): Worker {
       currentRequest = null;
     }
     worker = null;
-    ready = false;
     initPromise = null;
-    waitingForReady = null;
   };
 
   return worker;
@@ -118,11 +87,20 @@ function sendUCI(cmd: string) {
   }
 }
 
-function waitForReady(): Promise<void> {
-  return new Promise((resolve) => {
-    if (ready) { resolve(); return; }
-    waitingForReady = resolve;
-    sendUCI('isready');
+function waitForLine(prefix: string, timeout = 15000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    const handler = (e: MessageEvent<string>) => {
+      const line = typeof e.data === 'string' ? e.data.trim() : '';
+      if (line.startsWith(prefix)) {
+        worker?.removeEventListener('message', handler);
+        resolve(line);
+      } else if (Date.now() - start > timeout) {
+        worker?.removeEventListener('message', handler);
+        reject(new Error(`Timeout waiting for ${prefix}`));
+      }
+    };
+    worker?.addEventListener('message', handler);
   });
 }
 
@@ -131,19 +109,18 @@ async function ensureReady() {
     initPromise = (async () => {
       getWorker();
       sendUCI('uci');
-      await waitForReady();
+      await waitForLine('uciok');
 
       // Configure Stockfish with optimal settings
-      // Based on: georgeck/chess-app, NguyenVietDat2108/Chess-offline-for-private
       const threads = typeof navigator !== 'undefined'
-        ? Math.max(1, (navigator.hardwareConcurrency || 2) - 1) // Leave 1 core for UI
+        ? Math.max(1, (navigator.hardwareConcurrency || 2) - 1)
         : 2;
       sendUCI('setoption name Threads value ' + threads);
-      sendUCI('setoption name Hash value 128'); // 128MB hash table
-      sendUCI('setoption name MultiPV value 1'); // Single best move for gameplay
-      sendUCI('setoption name Move Overhead value 50'); // Network/GUI delay compensation
-      sendUCI('setoption name UCI_LimitStrength value false');
-      sendUCI('setoption name UCI_Chess960 value false');
+      sendUCI('setoption name Hash value 128');
+      sendUCI('setoption name MultiPV value 1');
+      sendUCI('setoption name Move Overhead value 50');
+      sendUCI('isready');
+      await waitForLine('readyok');
     })();
   }
   await initPromise;
@@ -162,7 +139,7 @@ export function cancelSearch(): void {
 }
 
 /**
- * Get best move - tries Python backend first, falls back to WASM.
+ * Get best move - uses local WASM Stockfish engine.
  */
 export async function getBestMoveAsync(
   state: GameState,
@@ -171,21 +148,6 @@ export async function getBestMoveAsync(
   timeLimit: number = 5000,
   skillMultiplier: number = 1.0,
 ): Promise<Move | null> {
-  // Try Python backend first (internal API routes or external)
-  try {
-    const isAvailable = await pythonClient.isAvailable();
-    if (isAvailable) {
-      const fen = state._chess.fen();
-      const response = await pythonClient.analyze(fen, depth, timeLimit);
-      if (response.bestmove && response.bestmove !== '0000') {
-        return backendMoveToUci(response.bestmove);
-      }
-    }
-  } catch (e) {
-    console.log('[AI] Python backend unavailable, falling back to WASM');
-  }
-
-  // Fallback to local WASM
   return getBestMoveWasm(state, aiSide, depth, timeLimit, skillMultiplier);
 }
 
@@ -234,9 +196,7 @@ export function terminateWorker(): void {
     worker.terminate();
     worker = null;
   }
-  ready = false;
   initPromise = null;
-  waitingForReady = null;
   if (currentRequest) {
     if (currentRequest.timeoutId) clearTimeout(currentRequest.timeoutId);
     currentRequest.resolve(null);

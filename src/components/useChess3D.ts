@@ -491,7 +491,7 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
       // Handle promotion: replace pawn mesh with promoted piece mesh
       if (promotion) {
         const gs = gsRef.current;
-        const side = gs.board[from.x][from.y]?.side || 'white';
+        const side = gs.board[to.x][to.y]?.side || 'white';
         const model = loadedModelsRef.current.get(`${promotion}_${side}`);
         const newGroup = model
           ? model.clone(true)
@@ -615,10 +615,10 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
         const next = applyMoveToState(gs, aiMove);
         const str  = `${toAlgebraic(aiMove.from)}${toAlgebraic(aiMove.to)}`;
         const nh   = [...hist, str];
+        gsRef.current   = next;
         moveMesh(aiMove.from, aiMove.to, aiMove.castling, aiMove.promotion, aiMove.enPassant);
         syncPiecesWithBoard();
         if (audioUnlockedRef.current) (window as any).__playChessSound?.();
-        gsRef.current   = next;
         histRef.current = nh;
         aiRef.current   = false;
         selRef.current  = null;
@@ -659,10 +659,10 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
     const next    = applyMoveToState(gs, move);
     const str     = `${toAlgebraic(move.from)}${toAlgebraic(move.to)}`;
     const nh      = [...histRef.current, str];
+    gsRef.current      = next;
     moveMesh(move.from, move.to, move.castling, move.promotion, move.enPassant);
     syncPiecesWithBoard();
     if (audioUnlockedRef.current) (window as any).__playChessSound?.();
-    gsRef.current      = next;
     selRef.current     = null;
     vmRef.current      = [];
     histRef.current    = nh;

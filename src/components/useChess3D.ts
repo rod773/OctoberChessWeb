@@ -704,8 +704,9 @@ export default function useChess3D(timerHook?: UseChess3DTimer) {
 
     if (selRef.current) {
       if (vmRef.current.some(m => m.x === pos.x && m.y === pos.y)) {
-        const move = getValidMoves(gs, selRef.current)
-          .find(m => m.to.x === pos.x && m.to.y === pos.y);
+        const moves = getValidMoves(gs, selRef.current)
+          .filter(m => m.to.x === pos.x && m.to.y === pos.y);
+        const move = moves.find(m => m.promotion === 'queen') || moves[0];
         if (move) { executeMove(move); return; }
       }
     }

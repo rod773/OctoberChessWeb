@@ -80,9 +80,10 @@ export default function useChess() {
     if (selectedSquare) {
       const isValid = validMoves.some(m => m.x === pos.x && m.y === pos.y);
       if (isValid) {
-        const move = getValidMoves(gameState, selectedSquare).find(
+        const moves = getValidMoves(gameState, selectedSquare).filter(
           m => m.to.x === pos.x && m.to.y === pos.y
         );
+        const move = moves.find(m => m.promotion === 'queen') || moves[0];
         if (move) {
           executeMove(move);
           return;

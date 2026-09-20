@@ -1,0 +1,8 @@
+- generic [active] [ref=e1]:
+  - main [ref=e2]:
+    - generic [ref=e3]:
+      - generic [ref=e4]:
+        - heading "October Chess" [level=1] [ref=e5]
+        - paragraph [ref=e6]: 3D Chess with AI
+      - paragraph [ref=e9]: Inspired by OctoberChess · Three.js
+  - alert [ref=e10]
